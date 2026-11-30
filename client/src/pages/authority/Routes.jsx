@@ -1,244 +1,389 @@
 import React, { useEffect, useState } from 'react';
-import Sidebar from '../../components/Sidebar';
-import Header from '../../components/Header';
+import DashboardLayout from '../../components/DashboardLayout';
 import { getRoutes, createRoute, updateRoute, deleteRoute } from '../../api/authority';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  Field,
+  Input,
+  LoadingState,
+  Modal,
+  SearchInput,
+  StatCard,
+  Table,
+  TableWrap,
+  Td,
+  Th,
+  Tr,
+} from '../../components/ui';
+import {
+  MapPinIcon,
+  PencilIcon,
+  PlusIcon,
+  RouteIcon,
+  TicketIcon,
+  TrashIcon,
+} from '../../components/icons';
+
+const money = (value) => `ETB ${Number(value || 0).toFixed(2)}`;
+
+const emptyForm = {
+  routeName: '',
+  startStop: '',
+  endStop: '',
+  stops: '',
+  fareAmount: '',
+};
 
 const Routes = () => {
   const [routes, setRoutes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editingRoute, setEditingRoute] = useState(null);
-  const [formData, setFormData] = useState({
-    routeName: '',
-    startStop: '',
-    endStop: '',
-    stops: '',
-    fareAmount: ''
-  });
+  const [formData, setFormData] = useState(emptyForm);
+  const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
+  const [status, setStatus] = useState(null);
+
+  const fetchRoutes = async () => {
+    try {
+      const response = await getRoutes();
+      if (response.success) {
+        setRoutes(response.data);
+      }
+    } catch (error) {
+      console.error('Failed to fetch routes:', error);
+      setStatus({ tone: 'error', message: 'Could not load routes.' });
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchRoutes = async () => {
-      try {
-        const response = await getRoutes();
-        if (response.success) {
-          setRoutes(response.data);
-        }
-      } catch (error) {
-        console.error('Failed to fetch routes:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
     fetchRoutes();
   }, []);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    const stopsArray = formData.stops.split(',').map(s => s.trim()).filter(s => s);
-    const routeData = {
-      ...formData,
-      stops: stopsArray,
-      fareAmount: parseFloat(formData.fareAmount)
-    };
-
-    try {
-      let response;
-      if (editingRoute) {
-        response = await updateRoute(editingRoute._id, routeData);
-      } else {
-        response = await createRoute(routeData);
-      }
-
-      if (response.success) {
-        setShowModal(false);
-        setEditingRoute(null);
-        setFormData({ routeName: '', startStop: '', endStop: '', stops: '', fareAmount: '' });
-        const routesRes = await getRoutes();
-        if (routesRes.success) setRoutes(routesRes.data);
-      }
-    } catch (error) {
-      console.error('Failed to save route:', error);
-      alert('Failed to save route');
-    }
+  const openCreate = () => {
+    setEditingRoute(null);
+    setFormData(emptyForm);
+    setModalError('');
+    setShowModal(true);
   };
 
   const handleEdit = (route) => {
     setEditingRoute(route);
     setFormData({
-      routeName: route.routeName,
-      startStop: route.startStop,
-      endStop: route.endStop,
-      stops: route.stops.join(', '),
-      fareAmount: route.fareAmount
+      routeName: route.routeName || '',
+      startStop: route.startStop || '',
+      endStop: route.endStop || '',
+      stops: (route.stops || []).join(', '),
+      fareAmount: route.fareAmount ?? '',
     });
+    setModalError('');
     setShowModal(true);
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this route?')) return;
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setModalError('');
+
+    const stopsArray = formData.stops
+      .split(',')
+      .map((stop) => stop.trim())
+      .filter(Boolean);
+
+    const routeData = {
+      ...formData,
+      stops: stopsArray,
+      fareAmount: parseFloat(formData.fareAmount),
+    };
 
     try {
-      const response = await deleteRoute(id);
+      const response = editingRoute
+        ? await updateRoute(editingRoute._id, routeData)
+        : await createRoute(routeData);
+
       if (response.success) {
-        setRoutes(routes.filter(r => r._id !== id));
+        setShowModal(false);
+        setStatus({
+          tone: 'success',
+          message: editingRoute ? 'Route updated successfully.' : 'Route created successfully.',
+        });
+        await fetchRoutes();
       }
     } catch (error) {
-      console.error('Failed to delete route:', error);
-      alert('Failed to delete route');
+      console.error('Failed to save route:', error);
+      setModalError(error.response?.data?.message || 'Failed to save route.');
+    } finally {
+      setSaving(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex">
-        <Sidebar />
-        <div className="flex-1">
-          <Header />
-          <div className="p-6">Loading...</div>
-        </div>
-      </div>
-    );
-  }
+  const handleDelete = async (route) => {
+    if (!window.confirm(`Delete ${route.routeName}? This cannot be undone.`)) return;
+
+    try {
+      const response = await deleteRoute(route._id);
+      if (response.success) {
+        setRoutes((current) => current.filter((item) => item._id !== route._id));
+        setStatus({ tone: 'success', message: `${route.routeName} deleted.` });
+      }
+    } catch (error) {
+      console.error('Failed to delete route:', error);
+      setStatus({
+        tone: 'error',
+        message: error.response?.data?.message || 'Failed to delete route.',
+      });
+    }
+  };
+
+  const search = query.trim().toLowerCase();
+  const filteredRoutes = routes.filter((route) =>
+    [route.routeName, route.startStop, route.endStop].some((value) =>
+      String(value || '').toLowerCase().includes(search)
+    )
+  );
+
+  const totalStops = routes.reduce((sum, route) => sum + (route.stops?.length || 0), 0);
+  const averageFare = routes.length
+    ? routes.reduce((sum, route) => sum + Number(route.fareAmount || 0), 0) / routes.length
+    : 0;
 
   return (
-    <div className="flex">
-      <Sidebar />
-      <div className="flex-1 bg-gray-50">
-        <Header />
-        <div className="p-6">
-          <div className="flex justify-between items-center mb-6">
-            <h2 className="text-2xl font-bold text-gray-800">Routes</h2>
-            <button
-              onClick={() => {
-                setEditingRoute(null);
-                setFormData({ routeName: '', startStop: '', endStop: '', stops: '', fareAmount: '' });
-                setShowModal(true);
-              }}
-              className="bg-primary text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors"
-            >
-              Add Route
-            </button>
-          </div>
-          
-          <div className="bg-white rounded-lg shadow-md overflow-hidden">
-            <table className="min-w-full">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Route Name</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Start</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">End</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Fare</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {routes.map((route) => (
-                  <tr key={route._id}>
-                    <td className="px-6 py-4 whitespace-nowrap font-medium">{route.routeName}</td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{route.startStop}</td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{route.endStop}</td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${route.fareAmount.toFixed(2)}</td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm">
-                      <button
-                        onClick={() => handleEdit(route)}
-                        className="text-primary hover:text-green-700 font-medium mr-4"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => handleDelete(route._id)}
-                        className="text-red-600 hover:text-red-800 font-medium"
-                      >
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+    <DashboardLayout
+      eyebrow="Network"
+      title="Routes"
+      description="The city's bus network, including stops, paths, and the fare charged on each route."
+      actions={
+        <Button onClick={openCreate}>
+          <PlusIcon className="h-4 w-4" />
+          Add route
+        </Button>
+      }
+    >
+      {loading ? (
+        <LoadingState />
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <StatCard
+              label="Total routes"
+              value={routes.length}
+              hint="Registered network"
+              icon={<RouteIcon className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Average fare"
+              value={money(averageFare)}
+              hint="Across all routes"
+              icon={<TicketIcon className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Total stops"
+              value={totalStops}
+              hint="Network coverage"
+              icon={<MapPinIcon className="h-4 w-4" />}
+            />
           </div>
 
-          {showModal && (
-            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center">
-              <div className="bg-white rounded-lg p-6 w-full max-w-md">
-                <h3 className="text-xl font-bold mb-4">{editingRoute ? 'Edit Route' : 'Add Route'}</h3>
-                <form onSubmit={handleSubmit}>
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Route Name</label>
-                      <input
-                        type="text"
-                        value={formData.routeName}
-                        onChange={(e) => setFormData({ ...formData, routeName: e.target.value })}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Start Stop</label>
-                      <input
-                        type="text"
-                        value={formData.startStop}
-                        onChange={(e) => setFormData({ ...formData, startStop: e.target.value })}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">End Stop</label>
-                      <input
-                        type="text"
-                        value={formData.endStop}
-                        onChange={(e) => setFormData({ ...formData, endStop: e.target.value })}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Stops (comma-separated)</label>
-                      <input
-                        type="text"
-                        value={formData.stops}
-                        onChange={(e) => setFormData({ ...formData, stops: e.target.value })}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Fare Amount</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={formData.fareAmount}
-                        onChange={(e) => setFormData({ ...formData, fareAmount: e.target.value })}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div className="flex justify-end space-x-4 mt-6">
-                    <button
-                      type="button"
-                      onClick={() => setShowModal(false)}
-                      className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      className="bg-primary text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors"
-                    >
-                      {editingRoute ? 'Update' : 'Create'}
-                    </button>
-                  </div>
-                </form>
+          <div className="mt-6 space-y-3">
+            {status && <Alert tone={status.tone}>{status.message}</Alert>}
+
+            <Card>
+              <CardHeader
+                title="Route directory"
+                description={`${filteredRoutes.length} of ${routes.length} routes`}
+                actions={
+                  <SearchInput
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Search routes..."
+                    className="w-full sm:w-64"
+                  />
+                }
+              />
+
+              {filteredRoutes.length === 0 ? (
+                <EmptyState
+                  icon={<RouteIcon className="h-4 w-4" />}
+                  title={routes.length === 0 ? 'No routes yet' : 'No matching routes'}
+                  description={
+                    routes.length === 0
+                      ? 'Create the first route to start building the network.'
+                      : 'Try a different route name or stop.'
+                  }
+                  action={
+                    routes.length === 0 ? (
+                      <Button onClick={openCreate} size="sm">
+                        <PlusIcon className="h-3.5 w-3.5" />
+                        Add route
+                      </Button>
+                    ) : null
+                  }
+                />
+              ) : (
+                <TableWrap>
+                  <Table>
+                    <thead>
+                      <tr>
+                        <Th>Route</Th>
+                        <Th>Path</Th>
+                        <Th>Stops</Th>
+                        <Th>Fare</Th>
+                        <Th className="text-right">Actions</Th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredRoutes.map((route) => (
+                        <Tr key={route._id}>
+                          <Td>
+                            <div className="flex items-center gap-2.5">
+                              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line bg-surface-2 text-muted">
+                                <RouteIcon className="h-3.5 w-3.5" />
+                              </span>
+                              <span className="truncate font-medium text-ink">
+                                {route.routeName}
+                              </span>
+                            </div>
+                          </Td>
+                          <Td className="whitespace-nowrap text-muted">
+                            {route.startStop} → {route.endStop}
+                          </Td>
+                          <Td>
+                            <Badge tone="neutral">{route.stops?.length || 0} stops</Badge>
+                          </Td>
+                          <Td className="whitespace-nowrap font-medium tabular-nums text-ink">
+                            {money(route.fareAmount)}
+                          </Td>
+                          <Td>
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleEdit(route)}
+                                title={`Edit ${route.routeName}`}
+                              >
+                                <PencilIcon className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleDelete(route)}
+                                title={`Delete ${route.routeName}`}
+                                className="text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/40"
+                              >
+                                <TrashIcon className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </Td>
+                        </Tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </TableWrap>
+              )}
+            </Card>
+          </div>
+
+          <Modal
+            open={showModal}
+            onClose={() => setShowModal(false)}
+            title={editingRoute ? 'Edit route' : 'Add route'}
+            description={
+              editingRoute
+                ? 'Update the path, stops, or fare for this route.'
+                : 'Create a new route for the city network.'
+            }
+            footer={
+              <>
+                <Button variant="secondary" onClick={() => setShowModal(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" form="route-form" disabled={saving}>
+                  {saving ? 'Saving...' : editingRoute ? 'Save changes' : 'Create route'}
+                </Button>
+              </>
+            }
+          >
+            <form id="route-form" onSubmit={handleSubmit} className="space-y-4">
+              {modalError && <Alert tone="error">{modalError}</Alert>}
+
+              <Field label="Route name" htmlFor="routeName">
+                <Input
+                  id="routeName"
+                  value={formData.routeName}
+                  onChange={(event) =>
+                    setFormData({ ...formData, routeName: event.target.value })
+                  }
+                  placeholder="e.g. Route 101"
+                  required
+                />
+              </Field>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Start stop" htmlFor="startStop">
+                  <Input
+                    id="startStop"
+                    value={formData.startStop}
+                    onChange={(event) =>
+                      setFormData({ ...formData, startStop: event.target.value })
+                    }
+                    placeholder="e.g. Megenagna"
+                    required
+                  />
+                </Field>
+                <Field label="End stop" htmlFor="endStop">
+                  <Input
+                    id="endStop"
+                    value={formData.endStop}
+                    onChange={(event) =>
+                      setFormData({ ...formData, endStop: event.target.value })
+                    }
+                    placeholder="e.g. Bole"
+                    required
+                  />
+                </Field>
               </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+
+              <Field
+                label="Stops"
+                htmlFor="stops"
+                hint="Separate each stop with a comma."
+              >
+                <Input
+                  id="stops"
+                  value={formData.stops}
+                  onChange={(event) => setFormData({ ...formData, stops: event.target.value })}
+                  placeholder="Megenagna, Kazanchis, Bole"
+                  required
+                />
+              </Field>
+
+              <Field label="Fare amount (ETB)" htmlFor="fareAmount">
+                <Input
+                  id="fareAmount"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={formData.fareAmount}
+                  onChange={(event) =>
+                    setFormData({ ...formData, fareAmount: event.target.value })
+                  }
+                  placeholder="15.00"
+                  required
+                />
+              </Field>
+            </form>
+          </Modal>
+        </>
+      )}
+    </DashboardLayout>
   );
 };
 

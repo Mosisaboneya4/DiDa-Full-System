@@ -93,11 +93,21 @@ const deleteRoute = async (req, res) => {
 
 const updateFare = async (req, res) => {
   try {
-    const { routeId, fareAmount } = req.body;
+    const { routeId } = req.body;
+    const fareAmount = Number(req.body.fareAmount);
+
+    if (!Number.isFinite(fareAmount) || fareAmount < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Fare amount must be a valid non-negative number',
+        data: null
+      });
+    }
+
     const route = await Route.findByIdAndUpdate(
       routeId,
       { fareAmount },
-      { new: true }
+      { new: true, runValidators: true }
     );
 
     if (!route) {
@@ -143,7 +153,7 @@ const getAuthorityBuses = async (req, res) => {
   try {
     const buses = await Bus.find()
       .populate('assignedDriverId', 'fullName licenseNumber isOnline')
-      .populate('assignedRouteId', 'routeName startStop endStop');
+      .populate('assignedRouteId', 'routeName startStop endStop fareAmount');
     
     res.json({
       success: true,
@@ -167,17 +177,47 @@ const getReports = async (req, res) => {
     if (startDate || endDate) {
       filter.createdAt = {};
       if (startDate) filter.createdAt.$gte = new Date(startDate);
-      if (endDate) filter.createdAt.$lte = new Date(endDate);
+      if (endDate) {
+        const end = new Date(endDate);
+        // A date-only filter should include the whole end day.
+        if (/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+          end.setUTCDate(end.getUTCDate() + 1);
+          filter.createdAt.$lt = end;
+        } else {
+          filter.createdAt.$lte = end;
+        }
+      }
     }
 
-    const tickets = await Ticket.find(filter).populate('routeId', 'routeName');
-    const complaints = await Complaint.find(filter).populate('reporterId', 'fullName email');
+    const [tickets, complaints] = await Promise.all([
+      Ticket.find(filter)
+        .populate('routeId', 'routeName')
+        .populate('busId', 'plateNumber')
+        .populate('driverId', 'fullName')
+        .sort({ createdAt: -1 }),
+      Complaint.find(filter)
+        .populate('reporterId', 'fullName email')
+        .sort({ createdAt: -1 })
+    ]);
+
+    const completedTickets = tickets.filter((ticket) => ticket.status === 'Completed');
+    const failedTickets = tickets.filter((ticket) => ticket.status === 'Failed');
+    const totalRevenue = completedTickets.reduce((sum, ticket) => sum + ticket.fareAmount, 0);
 
     res.json({
       success: true,
       message: 'Reports retrieved successfully',
       data: {
+        summary: {
+          totalTrips: tickets.length,
+          completedTickets: completedTickets.length,
+          failedTickets: failedTickets.length,
+          totalRevenue,
+          failedTaps: failedTickets.length
+        },
         tickets,
+        completedTickets,
+        failedTickets,
         complaints
       }
     });

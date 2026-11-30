@@ -1,7 +1,32 @@
 import React, { useEffect, useState } from 'react';
-import Sidebar from '../../components/Sidebar';
-import Header from '../../components/Header';
+import DashboardLayout from '../../components/DashboardLayout';
 import { getDrivers, getBuses, assignDriverToBus } from '../../api/operator';
+import {
+  Alert,
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  Field,
+  LoadingState,
+  Select,
+  Table,
+  TableWrap,
+  Td,
+  Th,
+  Tr,
+} from '../../components/ui';
+import {
+  BusIcon,
+  CheckIcon,
+  IdCardIcon,
+  RouteIcon,
+  UsersIcon,
+} from '../../components/icons';
+
+const money = (value) => `ETB ${Number(value || 0).toFixed(2)}`;
 
 const AssignDriver = () => {
   const [drivers, setDrivers] = useState([]);
@@ -10,111 +35,290 @@ const AssignDriver = () => {
   const [selectedBus, setSelectedBus] = useState('');
   const [loading, setLoading] = useState(true);
   const [assigning, setAssigning] = useState(false);
+  const [status, setStatus] = useState(null);
+
+  const loadData = async ({ initial = false } = {}) => {
+    try {
+      const [driversRes, busesRes] = await Promise.all([getDrivers(), getBuses()]);
+      if (driversRes.success) setDrivers(driversRes.data);
+      if (busesRes.success) setBuses(busesRes.data);
+    } catch (error) {
+      console.error('Failed to fetch data:', error);
+      setStatus({ tone: 'error', message: 'Could not load drivers and buses.' });
+    } finally {
+      if (initial) setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const [driversRes, busesRes] = await Promise.all([getDrivers(), getBuses()]);
-        if (driversRes.success) setDrivers(driversRes.data);
-        if (busesRes.success) setBuses(busesRes.data);
-      } catch (error) {
-        console.error('Failed to fetch data:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchData();
+    loadData({ initial: true });
   }, []);
 
   const handleAssign = async () => {
     if (!selectedDriver || !selectedBus) {
-      alert('Please select both a driver and a bus');
+      setStatus({ tone: 'error', message: 'Select both a driver and a bus first.' });
       return;
     }
 
     setAssigning(true);
+    setStatus(null);
+
     try {
       const response = await assignDriverToBus(selectedDriver, selectedBus);
       if (response.success) {
-        alert('Driver assigned successfully');
+        setStatus({ tone: 'success', message: response.message || 'Driver assigned successfully.' });
         setSelectedDriver('');
         setSelectedBus('');
+        await loadData();
       }
     } catch (error) {
       console.error('Failed to assign driver:', error);
-      alert('Failed to assign driver');
+      setStatus({
+        tone: 'error',
+        message: error.response?.data?.message || 'Failed to assign driver.',
+      });
     } finally {
       setAssigning(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex">
-        <Sidebar />
-        <div className="flex-1">
-          <Header />
-          <div className="p-6">Loading...</div>
-        </div>
-      </div>
-    );
-  }
+  const selectedBusDetails = buses.find((bus) => bus._id === selectedBus);
+  const selectedDriverDetails = drivers.find((driver) => driver._id === selectedDriver);
+  const assignedBuses = buses.filter((bus) => bus.assignedDriverId);
 
   return (
-    <div className="flex">
-      <Sidebar />
-      <div className="flex-1 bg-gray-50">
-        <Header />
-        <div className="p-6">
-          <h2 className="text-2xl font-bold text-gray-800 mb-6">Assign Driver to Bus</h2>
-          
-          <div className="bg-white rounded-lg shadow-md p-6">
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Select Driver</label>
-                <select
-                  value={selectedDriver}
-                  onChange={(e) => setSelectedDriver(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-                >
-                  <option value="">Choose a driver...</option>
-                  {drivers.map((driver) => (
-                    <option key={driver._id} value={driver._id}>
-                      {driver.fullName} ({driver.licenseNumber})
-                    </option>
-                  ))}
-                </select>
+    <DashboardLayout
+      eyebrow="Fleet"
+      title="Assign driver"
+      description="Pair a driver with a bus. The bus route sets the fare collected on the next NFC tap."
+      actions={<Badge tone="neutral">{assignedBuses.length} active assignments</Badge>}
+    >
+      {loading ? (
+        <LoadingState />
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <Card className="lg:col-span-2">
+              <CardHeader
+                title="New assignment"
+                description="A driver can only operate one bus at a time. Moving a driver releases their previous bus."
+              />
+              <div className="space-y-5 px-5 py-5">
+                {status && <Alert tone={status.tone}>{status.message}</Alert>}
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field label="Driver" htmlFor="driver">
+                    <Select
+                      id="driver"
+                      value={selectedDriver}
+                      onChange={(event) => setSelectedDriver(event.target.value)}
+                    >
+                      <option value="">Choose a driver...</option>
+                      {drivers.map((driver) => (
+                        <option key={driver._id} value={driver._id}>
+                          {driver.fullName} ({driver.licenseNumber})
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+
+                  <Field label="Bus" htmlFor="bus">
+                    <Select
+                      id="bus"
+                      value={selectedBus}
+                      onChange={(event) => setSelectedBus(event.target.value)}
+                    >
+                      <option value="">Choose a bus...</option>
+                      {buses.map((bus) => (
+                        <option key={bus._id} value={bus._id}>
+                          {bus.plateNumber} · {bus.capacity} seats
+                          {bus.assignedRouteId ? ` · ${bus.assignedRouteId.routeName}` : ' · No route'}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                </div>
+
+                {(selectedBusDetails || selectedDriverDetails) && (
+                  <div className="grid grid-cols-1 gap-3 rounded-lg border border-line bg-surface-2 p-4 sm:grid-cols-2">
+                    <div className="flex items-start gap-3">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-muted">
+                        <IdCardIcon className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                          Driver
+                        </p>
+                        <p className="mt-0.5 truncate text-sm font-medium text-ink">
+                          {selectedDriverDetails?.fullName || 'No driver selected'}
+                        </p>
+                        <p className="truncate text-xs text-muted">
+                          {selectedDriverDetails?.licenseNumber || 'Choose a driver'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-3">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-muted">
+                        <BusIcon className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                          Bus & route
+                        </p>
+                        <p className="mt-0.5 truncate font-mono text-sm font-medium text-ink">
+                          {selectedBusDetails?.plateNumber || 'No bus selected'}
+                        </p>
+                        <p className="truncate text-xs text-muted">
+                          {selectedBusDetails?.assignedRouteId
+                            ? `${selectedBusDetails.assignedRouteId.routeName}${
+                                Number.isFinite(Number(selectedBusDetails.assignedRouteId.fareAmount))
+                                  ? ` · ${money(selectedBusDetails.assignedRouteId.fareAmount)}`
+                                  : ''
+                              }`
+                            : 'This bus has no route assigned'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+                  <p className="text-xs text-muted">
+                    Fares are derived from the bus route on the server.
+                  </p>
+                  <Button
+                    onClick={handleAssign}
+                    disabled={assigning || !selectedDriver || !selectedBus}
+                  >
+                    <CheckIcon className="h-4 w-4" />
+                    {assigning ? 'Assigning...' : 'Assign driver'}
+                  </Button>
+                </div>
               </div>
-              
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Select Bus</label>
-                <select
-                  value={selectedBus}
-                  onChange={(e) => setSelectedBus(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-                >
-                  <option value="">Choose a bus...</option>
-                  {buses.map((bus) => (
-                    <option key={bus._id} value={bus._id}>
-                      {bus.plateNumber} (Capacity: {bus.capacity})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              
-              <button
-                onClick={handleAssign}
-                disabled={assigning}
-                className="bg-primary text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors disabled:bg-gray-400"
-              >
-                {assigning ? 'Assigning...' : 'Assign Driver'}
-              </button>
-            </div>
+            </Card>
+
+            <Card className="h-fit">
+              <CardHeader title="How it works" description="Assignment rules in this console." />
+              <ul className="space-y-4 px-5 py-5 text-sm">
+                <li className="flex gap-3">
+                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line bg-surface-2 text-muted">
+                    <UsersIcon className="h-3.5 w-3.5" />
+                  </span>
+                  <div>
+                    <p className="font-medium text-ink">One bus per driver</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                      Assigning a driver to a new bus automatically clears their old assignment.
+                    </p>
+                  </div>
+                </li>
+                <li className="flex gap-3">
+                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line bg-surface-2 text-muted">
+                    <RouteIcon className="h-3.5 w-3.5" />
+                  </span>
+                  <div>
+                    <p className="font-medium text-ink">Route drives the fare</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                      The driver app never sends a fare. The server reads the bus route and charges
+                      that amount.
+                    </p>
+                  </div>
+                </li>
+                <li className="flex gap-3">
+                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line bg-surface-2 text-muted">
+                    <BusIcon className="h-3.5 w-3.5" />
+                  </span>
+                  <div>
+                    <p className="font-medium text-ink">No route, no tap</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                      Buses without a route cannot verify cards until the authority assigns one.
+                    </p>
+                  </div>
+                </li>
+              </ul>
+            </Card>
           </div>
-        </div>
-      </div>
-    </div>
+
+          <Card className="mt-6">
+            <CardHeader
+              title="Current assignments"
+              description="Drivers and routes currently linked to each bus."
+            />
+            {assignedBuses.length === 0 ? (
+              <EmptyState
+                icon={<RouteIcon className="h-4 w-4" />}
+                title="No assignments yet"
+                description="Use the form above to pair a driver with a bus."
+              />
+            ) : (
+              <TableWrap>
+                <Table>
+                  <thead>
+                    <tr>
+                      <Th>Bus</Th>
+                      <Th>Driver</Th>
+                      <Th>Route</Th>
+                      <Th>Status</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {assignedBuses.map((bus) => (
+                      <Tr key={bus._id}>
+                        <Td>
+                          <div className="flex items-center gap-2.5">
+                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line bg-surface-2 text-muted">
+                              <BusIcon className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="font-mono text-[13px] font-medium text-ink">
+                              {bus.plateNumber}
+                            </span>
+                          </div>
+                        </Td>
+                        <Td>
+                          <div className="flex items-center gap-2.5">
+                            <Avatar
+                              name={bus.assignedDriverId?.fullName}
+                              className="h-7 w-7 text-[10px]"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-[13px] font-medium text-ink">
+                                {bus.assignedDriverId?.fullName || 'Unknown driver'}
+                              </p>
+                              <p className="truncate text-xs text-muted">
+                                {bus.assignedDriverId?.licenseNumber || 'Driver'}
+                              </p>
+                            </div>
+                          </div>
+                        </Td>
+                        <Td>
+                          {bus.assignedRouteId ? (
+                            <div className="min-w-0">
+                              <p className="truncate text-[13px] text-ink">
+                                {bus.assignedRouteId.routeName}
+                              </p>
+                              <p className="truncate text-xs text-muted">
+                                {bus.assignedRouteId.startStop} → {bus.assignedRouteId.endStop}
+                              </p>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-muted">No route</span>
+                          )}
+                        </Td>
+                        <Td>
+                          <Badge tone={bus.status === 'Active' ? 'green' : 'red'} dot>
+                            {bus.status}
+                          </Badge>
+                        </Td>
+                      </Tr>
+                    ))}
+                  </tbody>
+                </Table>
+              </TableWrap>
+            )}
+          </Card>
+        </>
+      )}
+    </DashboardLayout>
   );
 };
 

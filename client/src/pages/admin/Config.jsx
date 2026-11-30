@@ -1,12 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import Sidebar from '../../components/Sidebar';
-import Header from '../../components/Header';
+import DashboardLayout from '../../components/DashboardLayout';
 import { getConfig, updateConfig } from '../../api/admin';
+import {
+  Alert,
+  Button,
+  Card,
+  CardHeader,
+  Field,
+  Input,
+  LoadingState,
+  Toggle,
+} from '../../components/ui';
 
 const Config = () => {
   const [config, setConfig] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState(null);
 
   useEffect(() => {
     const fetchConfig = async () => {
@@ -17,6 +27,7 @@ const Config = () => {
         }
       } catch (error) {
         console.error('Failed to fetch config:', error);
+        setStatus({ tone: 'error', message: 'Could not load the configuration.' });
       } finally {
         setLoading(false);
       }
@@ -25,95 +36,143 @@ const Config = () => {
     fetchConfig();
   }, []);
 
-  const handleSave = async () => {
+  const handleSave = async (event) => {
+    event.preventDefault();
     setSaving(true);
+    setStatus(null);
+
     try {
       const response = await updateConfig(config);
       if (response.success) {
-        alert('Configuration updated successfully');
+        setConfig(response.data);
+        setStatus({ tone: 'success', message: 'Configuration saved successfully.' });
       }
     } catch (error) {
       console.error('Failed to update config:', error);
-      alert('Failed to update configuration');
+      setStatus({
+        tone: 'error',
+        message: error.response?.data?.message || 'Failed to update configuration.',
+      });
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex">
-        <Sidebar />
-        <div className="flex-1">
-          <Header />
-          <div className="p-6">Loading...</div>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex">
-      <Sidebar />
-      <div className="flex-1 bg-gray-50">
-        <Header />
-        <div className="p-6">
-          <h2 className="text-2xl font-bold text-gray-800 mb-6">System Configuration</h2>
-          
-          <div className="bg-white rounded-lg shadow-md p-6">
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">System Name</label>
-                <input
-                  type="text"
-                  value={config?.systemName || ''}
-                  onChange={(e) => setConfig({ ...config, systemName: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-                />
+    <DashboardLayout
+      eyebrow="Administration"
+      title="System configuration"
+      description="Platform identity, account limits, and NFC tap behaviour."
+    >
+      {loading ? (
+        <LoadingState />
+      ) : (
+        <form onSubmit={handleSave} className="space-y-6">
+          {status && <Alert tone={status.tone}>{status.message}</Alert>}
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <Card className="lg:col-span-2">
+              <CardHeader
+                title="General"
+                description="Basic details shown across the platform."
+              />
+              <div className="grid grid-cols-1 gap-4 px-5 py-5 sm:grid-cols-2">
+                <Field label="System name" htmlFor="systemName">
+                  <Input
+                    id="systemName"
+                    type="text"
+                    value={config?.systemName || ''}
+                    onChange={(event) =>
+                      setConfig({ ...config, systemName: event.target.value })
+                    }
+                  />
+                </Field>
+                <Field label="Version" htmlFor="version">
+                  <Input
+                    id="version"
+                    type="text"
+                    value={config?.version || ''}
+                    onChange={(event) => setConfig({ ...config, version: event.target.value })}
+                  />
+                </Field>
+                <Field
+                  label="Maximum users"
+                  htmlFor="maxUsers"
+                  hint="Upper bound for passenger and staff accounts."
+                >
+                  <Input
+                    id="maxUsers"
+                    type="number"
+                    min="0"
+                    value={config?.maxUsers ?? 0}
+                    onChange={(event) =>
+                      setConfig({
+                        ...config,
+                        maxUsers: parseInt(event.target.value || '0', 10),
+                      })
+                    }
+                  />
+                </Field>
               </div>
-              
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Version</label>
-                <input
-                  type="text"
-                  value={config?.version || ''}
-                  onChange={(e) => setConfig({ ...config, version: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-                />
+            </Card>
+
+            <Card className="h-fit">
+              <CardHeader
+                title="Operations"
+                description="Controls that affect live fare collection."
+              />
+              <div className="space-y-5 px-5 py-5">
+                <Field
+                  label="Duplicate-tap cooldown"
+                  htmlFor="duplicateTapCooldownMinutes"
+                  hint='The same card tapped on the same bus within this window returns "Already paid" without charging. Set to 0 to disable.'
+                >
+                  <div className="relative">
+                    <Input
+                      id="duplicateTapCooldownMinutes"
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={config?.duplicateTapCooldownMinutes ?? 2}
+                      onChange={(event) =>
+                        setConfig({
+                          ...config,
+                          duplicateTapCooldownMinutes: parseInt(event.target.value || '0', 10),
+                        })
+                      }
+                      className="pr-20"
+                    />
+                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted">
+                      minutes
+                    </span>
+                  </div>
+                </Field>
+
+                <div className="border-t border-line pt-4">
+                  <Toggle
+                    checked={config?.maintenanceMode || false}
+                    onChange={(checked) =>
+                      setConfig({ ...config, maintenanceMode: checked })
+                    }
+                    label="Maintenance mode"
+                    description="Temporarily pause new fare taps while the platform is serviced."
+                  />
+                </div>
               </div>
-              
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Max Users</label>
-                <input
-                  type="number"
-                  value={config?.maxUsers || 0}
-                  onChange={(e) => setConfig({ ...config, maxUsers: parseInt(e.target.value) })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-                />
-              </div>
-              
-              <div className="flex items-center">
-                <input
-                  type="checkbox"
-                  checked={config?.maintenanceMode || false}
-                  onChange={(e) => setConfig({ ...config, maintenanceMode: e.target.checked })}
-                  className="w-4 h-4 text-primary border-gray-300 rounded focus:ring-primary"
-                />
-                <label className="ml-2 text-sm font-medium text-gray-700">Maintenance Mode</label>
-              </div>
-              
-              <button
-                onClick={handleSave}
-                disabled={saving}
-                className="bg-primary text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors disabled:bg-gray-400"
-              >
-                {saving ? 'Saving...' : 'Save Configuration'}
-              </button>
-            </div>
+            </Card>
           </div>
-        </div>
-      </div>
-    </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3 shadow-sm">
+            <p className="text-xs text-muted">
+              Changes apply immediately to new driver taps.
+            </p>
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Saving...' : 'Save configuration'}
+            </Button>
+          </div>
+        </form>
+      )}
+    </DashboardLayout>
   );
 };
 

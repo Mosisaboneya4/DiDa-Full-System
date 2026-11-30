@@ -18,9 +18,38 @@ const transactionSchema = new mongoose.Schema({
   description: {
     type: String,
     required: true
+  },
+  passengerId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  ticketId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Ticket',
+    default: null
+  },
+  busId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Bus',
+    default: null
+  },
+  routeId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Route',
+    default: null
+  },
+  driverId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Driver',
+    default: null
   }
 }, {
   timestamps: true
 });
+
+transactionSchema.index({ type: 1, busId: 1, createdAt: -1 });
+transactionSchema.index({ type: 1, routeId: 1, createdAt: -1 });
+transactionSchema.index({ type: 1, driverId: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Transaction', transactionSchema);

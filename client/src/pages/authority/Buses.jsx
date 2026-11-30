@@ -1,182 +1,314 @@
 import React, { useEffect, useState } from 'react';
-import Sidebar from '../../components/Sidebar';
-import Header from '../../components/Header';
+import DashboardLayout from '../../components/DashboardLayout';
 import { getAuthorityBuses, registerBus } from '../../api/authority';
+import {
+  Alert,
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  Field,
+  Input,
+  LoadingState,
+  Modal,
+  SearchInput,
+  Select,
+  StatCard,
+  Table,
+  TableWrap,
+  Td,
+  Th,
+  Tr,
+} from '../../components/ui';
+import { BusIcon, IdCardIcon, PlusIcon, RouteIcon } from '../../components/icons';
+
+const emptyForm = {
+  plateNumber: '',
+  capacity: '',
+  status: 'Active',
+};
 
 const Buses = () => {
   const [buses, setBuses] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
   const [showModal, setShowModal] = useState(false);
-  const [formData, setFormData] = useState({
-    plateNumber: '',
-    capacity: '',
-    status: 'Active'
-  });
+  const [formData, setFormData] = useState(emptyForm);
+  const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
+  const [status, setStatus] = useState(null);
 
-  useEffect(() => {
-    const fetchBuses = async () => {
-      try {
-        const response = await getAuthorityBuses();
-        if (response.success) {
-          setBuses(response.data);
-        }
-      } catch (error) {
-        console.error('Failed to fetch buses:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchBuses();
-  }, []);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    const busData = {
-      ...formData,
-      capacity: parseInt(formData.capacity)
-    };
-
+  const fetchBuses = async () => {
     try {
-      const response = await registerBus(busData);
+      const response = await getAuthorityBuses();
       if (response.success) {
-        setShowModal(false);
-        setFormData({ plateNumber: '', capacity: '', status: 'Active' });
-        const busesRes = await getAuthorityBuses();
-        if (busesRes.success) setBuses(busesRes.data);
+        setBuses(response.data);
       }
     } catch (error) {
-      console.error('Failed to register bus:', error);
-      alert('Failed to register bus');
+      console.error('Failed to fetch buses:', error);
+      setStatus({ tone: 'error', message: 'Could not load buses.' });
+    } finally {
+      setLoading(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex">
-        <Sidebar />
-        <div className="flex-1">
-          <Header />
-          <div className="p-6">Loading...</div>
-        </div>
-      </div>
-    );
-  }
+  useEffect(() => {
+    fetchBuses();
+  }, []);
+
+  const openCreate = () => {
+    setFormData(emptyForm);
+    setModalError('');
+    setShowModal(true);
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setModalError('');
+
+    try {
+      const response = await registerBus({
+        ...formData,
+        capacity: parseInt(formData.capacity, 10),
+      });
+
+      if (response.success) {
+        setShowModal(false);
+        setStatus({ tone: 'success', message: 'Bus registered successfully.' });
+        await fetchBuses();
+      }
+    } catch (error) {
+      console.error('Failed to register bus:', error);
+      setModalError(error.response?.data?.message || 'Failed to register bus.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const search = query.trim().toLowerCase();
+  const filteredBuses = buses.filter((bus) =>
+    [
+      bus.plateNumber,
+      bus.status,
+      bus.assignedDriverId?.fullName,
+      bus.assignedRouteId?.routeName,
+    ].some((value) => String(value || '').toLowerCase().includes(search))
+  );
+
+  const activeCount = buses.filter((bus) => bus.status === 'Active').length;
+  const assignedCount = buses.filter((bus) => bus.assignedDriverId).length;
 
   return (
-    <div className="flex">
-      <Sidebar />
-      <div className="flex-1 bg-gray-50">
-        <Header />
-        <div className="p-6">
-          <div className="flex justify-between items-center mb-6">
-            <h2 className="text-2xl font-bold text-gray-800">Register Buses</h2>
-            <button
-              onClick={() => {
-                setFormData({ plateNumber: '', capacity: '', status: 'Active' });
-                setShowModal(true);
-              }}
-              className="bg-primary text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors"
-            >
-              Register New Bus
-            </button>
-          </div>
-          
-          <div className="bg-white rounded-lg shadow-md overflow-hidden">
-            <table className="min-w-full">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Plate Number</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Capacity</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Driver</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Route</th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {buses.map((bus) => (
-                  <tr key={bus._id}>
-                    <td className="px-6 py-4 whitespace-nowrap font-medium">{bus.plateNumber}</td>
-                    <td className="px-6 py-4 whitespace-nowrap">{bus.capacity}</td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span className={`px-2 py-1 text-xs font-semibold rounded-full ${
-                        bus.status === 'Active' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                      }`}>
-                        {bus.status}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      {bus.assignedDriverId?.fullName || 'Unassigned'}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      {bus.assignedRouteId?.routeName || 'Unassigned'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+    <DashboardLayout
+      eyebrow="Network"
+      title="Buses"
+      description="Register vehicles and monitor how the fleet is assigned across routes and drivers."
+      actions={
+        <Button onClick={openCreate}>
+          <PlusIcon className="h-4 w-4" />
+          Register bus
+        </Button>
+      }
+    >
+      {loading ? (
+        <LoadingState />
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <StatCard
+              label="Total buses"
+              value={buses.length}
+              hint="Registered fleet"
+              icon={<BusIcon className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Active"
+              value={activeCount}
+              hint="Available for service"
+              icon={<BusIcon className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Assigned drivers"
+              value={assignedCount}
+              hint="Vehicles with a driver"
+              icon={<IdCardIcon className="h-4 w-4" />}
+            />
           </div>
 
-          {showModal && (
-            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center">
-              <div className="bg-white rounded-lg p-6 w-full max-w-md">
-                <h3 className="text-xl font-bold mb-4">Register New Bus</h3>
-                <form onSubmit={handleSubmit}>
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Plate Number</label>
-                      <input
-                        type="text"
-                        value={formData.plateNumber}
-                        onChange={(e) => setFormData({ ...formData, plateNumber: e.target.value })}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Capacity</label>
-                      <input
-                        type="number"
-                        value={formData.capacity}
-                        onChange={(e) => setFormData({ ...formData, capacity: e.target.value })}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Status</label>
-                      <select
-                        value={formData.status}
-                        onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-                      >
-                        <option value="Active">Active</option>
-                        <option value="Inactive">Inactive</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div className="flex justify-end space-x-4 mt-6">
-                    <button
-                      type="button"
-                      onClick={() => setShowModal(false)}
-                      className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      className="bg-primary text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors"
-                    >
-                      Register
-                    </button>
-                  </div>
-                </form>
+          <div className="mt-6 space-y-3">
+            {status && <Alert tone={status.tone}>{status.message}</Alert>}
+
+            <Card>
+              <CardHeader
+                title="Registered buses"
+                description={`${filteredBuses.length} of ${buses.length} vehicles`}
+                actions={
+                  <SearchInput
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Search buses..."
+                    className="w-full sm:w-64"
+                  />
+                }
+              />
+
+              {filteredBuses.length === 0 ? (
+                <EmptyState
+                  icon={<BusIcon className="h-4 w-4" />}
+                  title={buses.length === 0 ? 'No buses registered' : 'No matching buses'}
+                  description={
+                    buses.length === 0
+                      ? 'Register the first bus to add it to the fleet.'
+                      : 'Try a different plate number, driver, or route.'
+                  }
+                  action={
+                    buses.length === 0 ? (
+                      <Button onClick={openCreate} size="sm">
+                        <PlusIcon className="h-3.5 w-3.5" />
+                        Register bus
+                      </Button>
+                    ) : null
+                  }
+                />
+              ) : (
+                <TableWrap>
+                  <Table>
+                    <thead>
+                      <tr>
+                        <Th>Bus</Th>
+                        <Th>Capacity</Th>
+                        <Th>Status</Th>
+                        <Th>Driver</Th>
+                        <Th>Route</Th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredBuses.map((bus) => (
+                        <Tr key={bus._id}>
+                          <Td>
+                            <div className="flex items-center gap-2.5">
+                              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line bg-surface-2 text-muted">
+                                <BusIcon className="h-3.5 w-3.5" />
+                              </span>
+                              <span className="font-mono text-[13px] font-medium text-ink">
+                                {bus.plateNumber}
+                              </span>
+                            </div>
+                          </Td>
+                          <Td className="whitespace-nowrap text-muted">{bus.capacity} seats</Td>
+                          <Td>
+                            <Badge tone={bus.status === 'Active' ? 'green' : 'red'} dot>
+                              {bus.status}
+                            </Badge>
+                          </Td>
+                          <Td>
+                            {bus.assignedDriverId ? (
+                              <div className="flex items-center gap-2.5">
+                                <Avatar
+                                  name={bus.assignedDriverId.fullName}
+                                  className="h-7 w-7 text-[10px]"
+                                />
+                                <span className="truncate text-[13px] text-ink">
+                                  {bus.assignedDriverId.fullName}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-muted">Unassigned</span>
+                            )}
+                          </Td>
+                          <Td>
+                            {bus.assignedRouteId ? (
+                              <div className="flex items-start gap-2">
+                                <RouteIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-faint" />
+                                <div className="min-w-0">
+                                  <p className="truncate text-[13px] text-ink">
+                                    {bus.assignedRouteId.routeName}
+                                  </p>
+                                  <p className="truncate text-xs text-muted">
+                                    {bus.assignedRouteId.startStop} →{' '}
+                                    {bus.assignedRouteId.endStop}
+                                  </p>
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-muted">No route</span>
+                            )}
+                          </Td>
+                        </Tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </TableWrap>
+              )}
+            </Card>
+          </div>
+
+          <Modal
+            open={showModal}
+            onClose={() => setShowModal(false)}
+            title="Register bus"
+            description="Add a new vehicle to the city fleet."
+            footer={
+              <>
+                <Button variant="secondary" onClick={() => setShowModal(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" form="bus-form" disabled={saving}>
+                  {saving ? 'Registering...' : 'Register bus'}
+                </Button>
+              </>
+            }
+          >
+            <form id="bus-form" onSubmit={handleSubmit} className="space-y-4">
+              {modalError && <Alert tone="error">{modalError}</Alert>}
+
+              <Field label="Plate number" htmlFor="plateNumber">
+                <Input
+                  id="plateNumber"
+                  value={formData.plateNumber}
+                  onChange={(event) =>
+                    setFormData({ ...formData, plateNumber: event.target.value })
+                  }
+                  placeholder="e.g. BUS-004"
+                  required
+                />
+              </Field>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Capacity" htmlFor="capacity">
+                  <Input
+                    id="capacity"
+                    type="number"
+                    min="1"
+                    value={formData.capacity}
+                    onChange={(event) =>
+                      setFormData({ ...formData, capacity: event.target.value })
+                    }
+                    placeholder="45"
+                    required
+                  />
+                </Field>
+                <Field label="Status" htmlFor="status">
+                  <Select
+                    id="status"
+                    value={formData.status}
+                    onChange={(event) =>
+                      setFormData({ ...formData, status: event.target.value })
+                    }
+                  >
+                    <option value="Active">Active</option>
+                    <option value="Inactive">Inactive</option>
+                  </Select>
+                </Field>
               </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+            </form>
+          </Modal>
+        </>
+      )}
+    </DashboardLayout>
   );
 };
 

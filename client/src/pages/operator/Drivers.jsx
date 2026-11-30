@@ -1,11 +1,27 @@
 import React, { useEffect, useState } from 'react';
-import Sidebar from '../../components/Sidebar';
-import Header from '../../components/Header';
+import DashboardLayout from '../../components/DashboardLayout';
 import { getDrivers } from '../../api/operator';
+import {
+  Avatar,
+  Badge,
+  Card,
+  CardHeader,
+  EmptyState,
+  LoadingState,
+  SearchInput,
+  StatCard,
+  Table,
+  TableWrap,
+  Td,
+  Th,
+  Tr,
+} from '../../components/ui';
+import { BusIcon, IdCardIcon, TrendingIcon, UsersIcon } from '../../components/icons';
 
 const Drivers = () => {
   const [drivers, setDrivers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     const fetchDrivers = async () => {
@@ -24,59 +40,136 @@ const Drivers = () => {
     fetchDrivers();
   }, []);
 
-  if (loading) {
-    return (
-      <div className="flex">
-        <Sidebar />
-        <div className="flex-1">
-          <Header />
-          <div className="p-6">Loading...</div>
-        </div>
-      </div>
-    );
-  }
+  const search = query.trim().toLowerCase();
+  const filteredDrivers = drivers.filter((driver) =>
+    [driver.fullName, driver.email, driver.licenseNumber, driver.assignedBusId?.plateNumber].some(
+      (value) => String(value || '').toLowerCase().includes(search)
+    )
+  );
+
+  const onlineCount = drivers.filter((driver) => driver.isOnline).length;
+  const assignedCount = drivers.filter((driver) => driver.assignedBusId).length;
 
   return (
-    <div className="flex">
-      <Sidebar />
-      <div className="flex-1 bg-gray-50">
-        <Header />
-        <div className="p-6">
-          <h2 className="text-2xl font-bold text-gray-800 mb-6">Drivers</h2>
-          
-          <div className="bg-white rounded-lg shadow-md overflow-hidden">
-            <table className="min-w-full">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">License Number</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Assigned Bus</th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {drivers.map((driver) => (
-                  <tr key={driver._id}>
-                    <td className="px-6 py-4 whitespace-nowrap font-medium">{driver.fullName}</td>
-                    <td className="px-6 py-4 whitespace-nowrap">{driver.licenseNumber}</td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span className={`px-2 py-1 text-xs font-semibold rounded-full ${
-                        driver.isOnline ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'
-                      }`}>
-                        {driver.isOnline ? 'Online' : 'Offline'}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      {driver.assignedBusId?.plateNumber || 'Unassigned'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+    <DashboardLayout
+      eyebrow="Fleet"
+      title="Drivers"
+      description="Driver accounts, online status, and the bus each driver is currently operating."
+      actions={<Badge tone="neutral">{drivers.length} drivers</Badge>}
+    >
+      {loading ? (
+        <LoadingState />
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Total drivers"
+              value={drivers.length}
+              hint="Operator workforce"
+              icon={<UsersIcon className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Online now"
+              value={onlineCount}
+              hint="Accepting NFC taps"
+              icon={<TrendingIcon className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Assigned"
+              value={assignedCount}
+              hint="Linked to a bus"
+              icon={<BusIcon className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Offline"
+              value={drivers.length - onlineCount}
+              hint="Not on duty"
+              icon={<IdCardIcon className="h-4 w-4" />}
+            />
           </div>
-        </div>
-      </div>
-    </div>
+
+          <Card className="mt-6">
+            <CardHeader
+              title="Driver roster"
+              description={`${filteredDrivers.length} of ${drivers.length} drivers`}
+              actions={
+                <SearchInput
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search drivers..."
+                  className="w-full sm:w-64"
+                />
+              }
+            />
+
+            {filteredDrivers.length === 0 ? (
+              <EmptyState
+                icon={<UsersIcon className="h-4 w-4" />}
+                title={drivers.length === 0 ? 'No drivers yet' : 'No matching drivers'}
+                description={
+                  drivers.length === 0
+                    ? 'Driver accounts created by the administrator will appear here.'
+                    : 'Try a different name, license number, or bus.'
+                }
+              />
+            ) : (
+              <TableWrap>
+                <Table>
+                  <thead>
+                    <tr>
+                      <Th>Driver</Th>
+                      <Th>License number</Th>
+                      <Th>Status</Th>
+                      <Th>Assigned bus</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredDrivers.map((driver) => (
+                      <Tr key={driver._id}>
+                        <Td>
+                          <div className="flex items-center gap-3">
+                            <Avatar name={driver.fullName} />
+                            <div className="min-w-0">
+                              <p className="truncate text-[13px] font-medium text-ink">
+                                {driver.fullName}
+                              </p>
+                              <p className="truncate text-xs text-muted">{driver.email}</p>
+                            </div>
+                          </div>
+                        </Td>
+                        <Td className="whitespace-nowrap font-mono text-xs text-muted">
+                          {driver.licenseNumber || '—'}
+                        </Td>
+                        <Td>
+                          <Badge tone={driver.isOnline ? 'green' : 'neutral'} dot>
+                            {driver.isOnline ? 'Online' : 'Offline'}
+                          </Badge>
+                        </Td>
+                        <Td>
+                          {driver.assignedBusId ? (
+                            <div className="flex items-center gap-2">
+                              <BusIcon className="h-3.5 w-3.5 shrink-0 text-faint" />
+                              <span className="font-mono text-[13px] text-ink">
+                                {driver.assignedBusId.plateNumber}
+                              </span>
+                              <span className="text-xs text-muted">
+                                · {driver.assignedBusId.capacity} seats
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-muted">Unassigned</span>
+                          )}
+                        </Td>
+                      </Tr>
+                    ))}
+                  </tbody>
+                </Table>
+              </TableWrap>
+            )}
+          </Card>
+        </>
+      )}
+    </DashboardLayout>
   );
 };
 

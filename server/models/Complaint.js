@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const complaintSchema = new mongoose.Schema({
   reporterRole: {
     type: String,
-    enum: ['admin', 'bus_operator', 'transport_authority'],
+    enum: ['admin', 'bus_operator', 'transport_authority', 'passenger', 'driver'],
     required: true
   },
   reporterId: {

@@ -2,6 +2,7 @@ const User = require('../models/User');
 const Bus = require('../models/Bus');
 const Route = require('../models/Route');
 const Driver = require('../models/Driver');
+const { getSystemConfig, updateSystemConfig } = require('../services/systemConfig');
 
 const getUsers = async (req, res) => {
   try {
@@ -111,12 +112,7 @@ const deleteUser = async (req, res) => {
 
 const getConfig = async (req, res) => {
   try {
-    const config = {
-      systemName: 'DiDa Transit Admin',
-      version: '1.0.0',
-      maintenanceMode: false,
-      maxUsers: 1000
-    };
+    const config = await getSystemConfig();
 
     res.json({
       success: true,
@@ -134,14 +130,15 @@ const getConfig = async (req, res) => {
 
 const updateConfig = async (req, res) => {
   try {
-    const config = req.body;
+    const config = await updateSystemConfig(req.body);
+
     res.json({
       success: true,
       message: 'Configuration updated successfully',
       data: config
     });
   } catch (error) {
-    res.status(500).json({
+    res.status(400).json({
       success: false,
       message: error.message,
       data: null

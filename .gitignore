@@ -15,6 +15,14 @@ yarn-error.log*
 dist/
 build/
 *.log
+*.apk
+*.aab
+*.ipa
+
+# Flutter
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
 
 # IDE
 .vscode/

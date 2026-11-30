@@ -1,11 +1,39 @@
 import React, { useEffect, useState } from 'react';
-import Sidebar from '../../components/Sidebar';
-import Header from '../../components/Header';
+import DashboardLayout from '../../components/DashboardLayout';
 import { getComplaints, updateComplaint } from '../../api/operator';
+import {
+  Alert,
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  LoadingState,
+  SearchInput,
+  StatCard,
+  Table,
+  TableWrap,
+  Td,
+  Th,
+  Tr,
+  cn,
+} from '../../components/ui';
+import { CheckIcon, ClockIcon, MessageIcon, UsersIcon } from '../../components/icons';
+
+const filters = [
+  { id: 'all', label: 'All' },
+  { id: 'Pending', label: 'Pending' },
+  { id: 'Solved', label: 'Solved' },
+];
 
 const Complaints = () => {
   const [complaints, setComplaints] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [updatingId, setUpdatingId] = useState(null);
+  const [status, setStatus] = useState(null);
 
   useEffect(() => {
     const fetchComplaints = async () => {
@@ -16,6 +44,7 @@ const Complaints = () => {
         }
       } catch (error) {
         console.error('Failed to fetch complaints:', error);
+        setStatus({ tone: 'error', message: 'Could not load complaints.' });
       } finally {
         setLoading(false);
       }
@@ -24,88 +53,202 @@ const Complaints = () => {
     fetchComplaints();
   }, []);
 
-  const handleStatusChange = async (complaintId, newStatus) => {
+  const handleStatusChange = async (complaintId) => {
+    setUpdatingId(complaintId);
+    setStatus(null);
+
     try {
-      const response = await updateComplaint(complaintId, { status: newStatus });
+      const response = await updateComplaint(complaintId, { status: 'Solved' });
       if (response.success) {
-        setComplaints(complaints.map(c => 
-          c._id === complaintId ? { ...c, status: newStatus } : c
-        ));
+        setComplaints((current) =>
+          current.map((complaint) =>
+            complaint._id === complaintId ? { ...complaint, status: 'Solved' } : complaint
+          )
+        );
+        setStatus({ tone: 'success', message: 'Complaint marked as solved.' });
       }
     } catch (error) {
       console.error('Failed to update complaint:', error);
-      alert('Failed to update complaint status');
+      setStatus({
+        tone: 'error',
+        message: error.response?.data?.message || 'Failed to update complaint status.',
+      });
+    } finally {
+      setUpdatingId(null);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex">
-        <Sidebar />
-        <div className="flex-1">
-          <Header />
-          <div className="p-6">Loading...</div>
-        </div>
-      </div>
-    );
-  }
+  const search = query.trim().toLowerCase();
+  const filteredComplaints = complaints.filter((complaint) => {
+    const matchesFilter = filter === 'all' || complaint.status === filter;
+    const matchesSearch = [
+      complaint.reporterId?.fullName,
+      complaint.reporterId?.email,
+      complaint.description,
+      complaint.status,
+    ].some((value) => String(value || '').toLowerCase().includes(search));
+
+    return matchesFilter && matchesSearch;
+  });
+
+  const pendingCount = complaints.filter((complaint) => complaint.status === 'Pending').length;
+  const solvedCount = complaints.filter((complaint) => complaint.status === 'Solved').length;
 
   return (
-    <div className="flex">
-      <Sidebar />
-      <div className="flex-1 bg-gray-50">
-        <Header />
-        <div className="p-6">
-          <h2 className="text-2xl font-bold text-gray-800 mb-6">Complaints</h2>
-          
-          <div className="bg-white rounded-lg shadow-md overflow-hidden">
-            <table className="min-w-full">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Reporter</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Description</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {complaints.map((complaint) => (
-                  <tr key={complaint._id}>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      {complaint.reporterId?.fullName || 'Unknown'}
-                    </td>
-                    <td className="px-6 py-4 text-sm text-gray-900 max-w-md truncate">
-                      {complaint.description}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span className={`px-2 py-1 text-xs font-semibold rounded-full ${
-                        complaint.status === 'Solved' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'
-                      }`}>
-                        {complaint.status}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      {new Date(complaint.createdAt).toLocaleDateString()}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm">
-                      {complaint.status === 'Pending' && (
-                        <button
-                          onClick={() => handleStatusChange(complaint._id, 'Solved')}
-                          className="text-primary hover:text-green-700 font-medium"
-                        >
-                          Mark as Solved
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+    <DashboardLayout
+      eyebrow="Operations"
+      title="Complaints"
+      description="Passenger feedback and service issues reported across the operator's network."
+      actions={
+        <Badge tone={pendingCount > 0 ? 'amber' : 'green'} dot>
+          {pendingCount > 0 ? `${pendingCount} pending` : 'All caught up'}
+        </Badge>
+      }
+    >
+      {loading ? (
+        <LoadingState />
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <StatCard
+              label="Total complaints"
+              value={complaints.length}
+              hint="All time"
+              icon={<MessageIcon className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Pending"
+              value={pendingCount}
+              hint="Awaiting resolution"
+              icon={<ClockIcon className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Solved"
+              value={solvedCount}
+              hint="Resolved issues"
+              icon={<CheckIcon className="h-4 w-4" />}
+            />
           </div>
-        </div>
-      </div>
-    </div>
+
+          <div className="mt-6 space-y-3">
+            {status && <Alert tone={status.tone}>{status.message}</Alert>}
+
+            <Card>
+              <CardHeader
+                title="Complaint inbox"
+                description={`${filteredComplaints.length} of ${complaints.length} complaints`}
+                actions={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex rounded-md border border-line bg-surface-2 p-0.5">
+                      {filters.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setFilter(item.id)}
+                          className={cn(
+                            'inline-flex h-7 items-center rounded px-2.5 text-xs font-medium transition-colors',
+                            filter === item.id
+                              ? 'bg-surface text-ink shadow-sm'
+                              : 'text-muted hover:text-ink'
+                          )}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    <SearchInput
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder="Search complaints..."
+                      className="w-full sm:w-56"
+                    />
+                  </div>
+                }
+              />
+
+              {filteredComplaints.length === 0 ? (
+                <EmptyState
+                  icon={<MessageIcon className="h-4 w-4" />}
+                  title={complaints.length === 0 ? 'No complaints yet' : 'No matching complaints'}
+                  description={
+                    complaints.length === 0
+                      ? 'Passenger reports will appear here as they are submitted.'
+                      : 'Try a different search term or status filter.'
+                  }
+                />
+              ) : (
+                <TableWrap>
+                  <Table>
+                    <thead>
+                      <tr>
+                        <Th>Reporter</Th>
+                        <Th>Description</Th>
+                        <Th>Status</Th>
+                        <Th>Date</Th>
+                        <Th className="text-right">Action</Th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredComplaints.map((complaint) => (
+                        <Tr key={complaint._id}>
+                          <Td>
+                            <div className="flex items-center gap-2.5">
+                              <Avatar
+                                name={complaint.reporterId?.fullName}
+                                className="h-7 w-7 text-[10px]"
+                              />
+                              <div className="min-w-0">
+                                <p className="truncate text-[13px] font-medium text-ink">
+                                  {complaint.reporterId?.fullName || 'Unknown reporter'}
+                                </p>
+                                <p className="truncate text-xs text-muted">
+                                  {complaint.reporterId?.email || 'No email'}
+                                </p>
+                              </div>
+                            </div>
+                          </Td>
+                          <Td className="max-w-md">
+                            <p className="line-clamp-2 text-[13px] leading-relaxed text-muted">
+                              {complaint.description}
+                            </p>
+                          </Td>
+                          <Td>
+                            <Badge tone={complaint.status === 'Solved' ? 'green' : 'amber'} dot>
+                              {complaint.status}
+                            </Badge>
+                          </Td>
+                          <Td className="whitespace-nowrap text-xs text-muted">
+                            {new Date(complaint.createdAt).toLocaleDateString()}
+                          </Td>
+                          <Td className="text-right">
+                            {complaint.status === 'Pending' ? (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => handleStatusChange(complaint._id)}
+                                disabled={updatingId === complaint._id}
+                              >
+                                <CheckIcon className="h-3.5 w-3.5" />
+                                {updatingId === complaint._id ? 'Saving...' : 'Mark solved'}
+                              </Button>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-xs text-muted">
+                                <CheckIcon className="h-3.5 w-3.5 text-emerald-500" />
+                                Resolved
+                              </span>
+                            )}
+                          </Td>
+                        </Tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </TableWrap>
+              )}
+            </Card>
+          </div>
+        </>
+      )}
+    </DashboardLayout>
   );
 };
 

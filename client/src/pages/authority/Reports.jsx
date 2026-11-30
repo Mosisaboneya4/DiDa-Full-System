@@ -1,151 +1,353 @@
 import React, { useEffect, useState } from 'react';
-import Sidebar from '../../components/Sidebar';
-import Header from '../../components/Header';
+import DashboardLayout from '../../components/DashboardLayout';
 import { getReports } from '../../api/authority';
+import {
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  Field,
+  Input,
+  LoadingState,
+  Spinner,
+  StatCard,
+  Table,
+  TableWrap,
+  Td,
+  Th,
+  Tr,
+  cn,
+} from '../../components/ui';
+import {
+  AlertIcon,
+  CalendarIcon,
+  MessageIcon,
+  ShieldIcon,
+  TicketIcon,
+  TrendingIcon,
+} from '../../components/icons';
+
+const money = (value) => `ETB ${Number(value || 0).toFixed(2)}`;
+
+const toDateInput = (date) => {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 10);
+};
+
+const ticketFilters = [
+  { id: 'all', label: 'All' },
+  { id: 'Completed', label: 'Completed' },
+  { id: 'Failed', label: 'Failed' },
+];
 
 const Reports = () => {
   const [reports, setReports] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [ticketFilter, setTicketFilter] = useState('all');
 
   useEffect(() => {
+    let active = true;
+
     const fetchReports = async () => {
+      setRefreshing(true);
       try {
         const response = await getReports(startDate, endDate);
-        if (response.success) {
+        if (active && response.success) {
           setReports(response.data);
         }
       } catch (error) {
         console.error('Failed to fetch reports:', error);
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     };
 
     fetchReports();
+
+    return () => {
+      active = false;
+    };
   }, [startDate, endDate]);
 
-  if (loading) {
-    return (
-      <div className="flex">
-        <Sidebar />
-        <div className="flex-1">
-          <Header />
-          <div className="p-6">Loading...</div>
-        </div>
-      </div>
-    );
-  }
+  const summary = reports?.summary;
+  const tickets = reports?.tickets || [];
+  const filteredTickets = tickets.filter(
+    (ticket) => ticketFilter === 'all' || ticket.status === ticketFilter
+  );
+
+  const setQuickRange = (days) => {
+    const end = new Date();
+    const start = new Date();
+    start.setDate(start.getDate() - (days - 1));
+    setStartDate(toDateInput(start));
+    setEndDate(toDateInput(end));
+  };
+
+  const clearDates = () => {
+    setStartDate('');
+    setEndDate('');
+  };
 
   return (
-    <div className="flex">
-      <Sidebar />
-      <div className="flex-1 bg-gray-50">
-        <Header />
-        <div className="p-6">
-          <h2 className="text-2xl font-bold text-gray-800 mb-6">Audit Reports</h2>
-          
-          <div className="bg-white rounded-lg shadow-md p-6 mb-6">
-            <div className="flex space-x-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Start Date</label>
-                <input
+    <DashboardLayout
+      eyebrow="Oversight"
+      title="Audit reports"
+      description="Trips, revenue, failed taps, and complaints for the selected reporting period."
+      actions={
+        <Badge tone={refreshing ? 'blue' : 'neutral'}>
+          {refreshing ? (
+            <>
+              <Spinner className="h-3 w-3" />
+              Refreshing
+            </>
+          ) : (
+            <>
+              <ShieldIcon className="h-3.5 w-3.5" />
+              Audit ready
+            </>
+          )}
+        </Badge>
+      }
+    >
+      {loading ? (
+        <LoadingState />
+      ) : (
+        <>
+          <Card>
+            <CardHeader
+              title="Reporting period"
+              description="Leave both dates empty to include every record."
+              actions={
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="secondary" size="sm" onClick={() => setQuickRange(7)}>
+                    Last 7 days
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => setQuickRange(30)}>
+                    Last 30 days
+                  </Button>
+                  {(startDate || endDate) && (
+                    <Button variant="ghost" size="sm" onClick={clearDates}>
+                      Clear
+                    </Button>
+                  )}
+                </div>
+              }
+            />
+            <div className="flex flex-wrap items-end gap-4 px-5 py-4">
+              <Field label="Start date" htmlFor="startDate" className="w-full sm:w-44">
+                <Input
+                  id="startDate"
                   type="date"
                   value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+                  onChange={(event) => setStartDate(event.target.value)}
                 />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">End Date</label>
-                <input
+              </Field>
+              <Field label="End date" htmlFor="endDate" className="w-full sm:w-44">
+                <Input
+                  id="endDate"
                   type="date"
                   value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+                  onChange={(event) => setEndDate(event.target.value)}
                 />
+              </Field>
+              <div className="flex h-9 items-center gap-2 pb-0.5 text-xs text-muted">
+                <CalendarIcon className="h-3.5 w-3.5 text-faint" />
+                {startDate || endDate
+                  ? `${startDate || 'Beginning'} to ${endDate || 'Today'}`
+                  : 'All records'}
               </div>
             </div>
+          </Card>
+
+          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Total trips"
+              value={summary?.totalTrips || 0}
+              hint={`${summary?.completedTickets || 0} completed`}
+              icon={<TicketIcon className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Revenue"
+              value={money(summary?.totalRevenue)}
+              hint="Completed tickets only"
+              icon={<TrendingIcon className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Failed taps"
+              value={summary?.failedTaps || 0}
+              hint="Declined fare attempts"
+              icon={<AlertIcon className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Complaints"
+              value={reports?.complaints?.length || 0}
+              hint="In this period"
+              icon={<MessageIcon className="h-4 w-4" />}
+            />
           </div>
-          
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-white rounded-lg shadow-md overflow-hidden">
-              <h3 className="text-lg font-semibold text-gray-800 p-6 border-b">Tickets</h3>
-              <table className="min-w-full">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Route</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Fare</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {reports?.tickets?.map((ticket) => (
-                    <tr key={ticket._id}>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                        {ticket.routeId?.routeName || 'Unknown'}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        ${ticket.fareAmount.toFixed(2)}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span className={`px-2 py-1 text-xs font-semibold rounded-full ${
-                          ticket.status === 'Valid' ? 'bg-green-100 text-green-800' : 
-                          ticket.status === 'Used' ? 'bg-blue-100 text-blue-800' : 'bg-gray-100 text-gray-800'
-                        }`}>
-                          {ticket.status}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        {new Date(ticket.createdAt).toLocaleDateString()}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            
-            <div className="bg-white rounded-lg shadow-md overflow-hidden">
-              <h3 className="text-lg font-semibold text-gray-800 p-6 border-b">Complaints</h3>
-              <table className="min-w-full">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Reporter</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Description</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {reports?.complaints?.map((complaint) => (
-                    <tr key={complaint._id}>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        {complaint.reporterId?.fullName || 'Unknown'}
-                      </td>
-                      <td className="px-6 py-4 text-sm text-gray-900 max-w-xs truncate">
-                        {complaint.description}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span className={`px-2 py-1 text-xs font-semibold rounded-full ${
-                          complaint.status === 'Solved' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'
-                        }`}>
-                          {complaint.status}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        {new Date(complaint.createdAt).toLocaleDateString()}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+
+          <div className="mt-6 space-y-6">
+            <Card>
+              <CardHeader
+                title="Trips, revenue & failed taps"
+                description="Every NFC tap recorded in the selected period."
+                actions={
+                  <div className="flex rounded-md border border-line bg-surface-2 p-0.5">
+                    {ticketFilters.map((filter) => (
+                      <button
+                        key={filter.id}
+                        type="button"
+                        onClick={() => setTicketFilter(filter.id)}
+                        className={cn(
+                          'inline-flex h-7 items-center rounded px-2.5 text-xs font-medium transition-colors',
+                          ticketFilter === filter.id
+                            ? 'bg-surface text-ink shadow-sm'
+                            : 'text-muted hover:text-ink'
+                        )}
+                      >
+                        {filter.label}
+                      </button>
+                    ))}
+                  </div>
+                }
+              />
+
+              {filteredTickets.length === 0 ? (
+                <EmptyState
+                  icon={<ShieldIcon className="h-4 w-4" />}
+                  title="No trips in this period"
+                  description="Try widening the reporting dates or a different status filter."
+                />
+              ) : (
+                <TableWrap>
+                  <Table>
+                    <thead>
+                      <tr>
+                        <Th>Route</Th>
+                        <Th>Bus</Th>
+                        <Th>Driver</Th>
+                        <Th>Card</Th>
+                        <Th className="text-right">Fare</Th>
+                        <Th>Status</Th>
+                        <Th>Date</Th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredTickets.map((ticket) => (
+                        <Tr key={ticket._id}>
+                          <Td className="whitespace-nowrap font-medium text-ink">
+                            {ticket.routeId?.routeName || 'Unknown'}
+                          </Td>
+                          <Td className="whitespace-nowrap">
+                            <span className="font-mono text-xs text-muted">
+                              {ticket.busId?.plateNumber || 'Unknown'}
+                            </span>
+                          </Td>
+                          <Td className="whitespace-nowrap text-muted">
+                            {ticket.driverId?.fullName || 'Unknown'}
+                          </Td>
+                          <Td className="whitespace-nowrap">
+                            <span className="rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-muted">
+                              {ticket.cardUID}
+                            </span>
+                          </Td>
+                          <Td className="whitespace-nowrap text-right font-medium tabular-nums text-ink">
+                            {money(ticket.fareAmount)}
+                          </Td>
+                          <Td>
+                            <Badge
+                              tone={ticket.status === 'Completed' ? 'green' : 'red'}
+                              dot
+                            >
+                              {ticket.status}
+                            </Badge>
+                          </Td>
+                          <Td className="whitespace-nowrap text-xs text-muted">
+                            {new Date(ticket.createdAt).toLocaleString()}
+                          </Td>
+                        </Tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </TableWrap>
+              )}
+            </Card>
+
+            <Card>
+              <CardHeader
+                title="Complaints"
+                description="Passenger and staff reports filed in the selected period."
+              />
+              {!reports?.complaints?.length ? (
+                <EmptyState
+                  icon={<MessageIcon className="h-4 w-4" />}
+                  title="No complaints in this period"
+                  description="Reports submitted by passengers and staff will appear here."
+                />
+              ) : (
+                <TableWrap>
+                  <Table>
+                    <thead>
+                      <tr>
+                        <Th>Reporter</Th>
+                        <Th>Role</Th>
+                        <Th>Description</Th>
+                        <Th>Status</Th>
+                        <Th>Date</Th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {reports.complaints.map((complaint) => (
+                        <Tr key={complaint._id}>
+                          <Td>
+                            <div className="flex items-center gap-2.5">
+                              <Avatar
+                                name={complaint.reporterId?.fullName}
+                                className="h-7 w-7 text-[10px]"
+                              />
+                              <span className="truncate text-[13px] text-ink">
+                                {complaint.reporterId?.fullName || 'Unknown'}
+                              </span>
+                            </div>
+                          </Td>
+                          <Td className="whitespace-nowrap capitalize text-muted">
+                            {complaint.reporterRole?.replace('_', ' ') || 'Unknown'}
+                          </Td>
+                          <Td className="max-w-sm">
+                            <p className="line-clamp-2 text-[13px] leading-relaxed text-muted">
+                              {complaint.description}
+                            </p>
+                          </Td>
+                          <Td>
+                            <Badge
+                              tone={complaint.status === 'Solved' ? 'green' : 'amber'}
+                              dot
+                            >
+                              {complaint.status}
+                            </Badge>
+                          </Td>
+                          <Td className="whitespace-nowrap text-xs text-muted">
+                            {new Date(complaint.createdAt).toLocaleDateString()}
+                          </Td>
+                        </Tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </TableWrap>
+              )}
+            </Card>
           </div>
-        </div>
-      </div>
-    </div>
+        </>
+      )}
+    </DashboardLayout>
   );
 };
 

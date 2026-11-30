@@ -1,11 +1,42 @@
 import React, { useEffect, useState } from 'react';
-import Sidebar from '../../components/Sidebar';
-import Header from '../../components/Header';
+import DashboardLayout from '../../components/DashboardLayout';
 import { getUsers } from '../../api/admin';
+import {
+  Avatar,
+  Badge,
+  Card,
+  CardHeader,
+  EmptyState,
+  LoadingState,
+  SearchInput,
+  Table,
+  TableWrap,
+  Td,
+  Th,
+  Tr,
+} from '../../components/ui';
+import { UsersIcon } from '../../components/icons';
+
+const roleLabels = {
+  admin: 'Admin',
+  bus_operator: 'Operator',
+  transport_authority: 'Authority',
+  driver: 'Driver',
+  passenger: 'Passenger',
+};
+
+const roleTones = {
+  admin: 'purple',
+  bus_operator: 'blue',
+  transport_authority: 'amber',
+  driver: 'green',
+  passenger: 'neutral',
+};
 
 const Users = () => {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     const fetchUsers = async () => {
@@ -24,57 +55,94 @@ const Users = () => {
     fetchUsers();
   }, []);
 
-  if (loading) {
-    return (
-      <div className="flex">
-        <Sidebar />
-        <div className="flex-1">
-          <Header />
-          <div className="p-6">Loading...</div>
-        </div>
-      </div>
-    );
-  }
+  const search = query.trim().toLowerCase();
+  const filteredUsers = users.filter((user) =>
+    [user.fullName, user.email, user.role].some((value) =>
+      String(value || '').toLowerCase().includes(search)
+    )
+  );
 
   return (
-    <div className="flex">
-      <Sidebar />
-      <div className="flex-1 bg-gray-50">
-        <Header />
-        <div className="p-6">
-          <h2 className="text-2xl font-bold text-gray-800 mb-6">Manage User Accounts</h2>
-          
-          <div className="bg-white rounded-lg shadow-md overflow-hidden">
-            <table className="min-w-full">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Email</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Role</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Created At</th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {users.map((user) => (
-                  <tr key={user._id}>
-                    <td className="px-6 py-4 whitespace-nowrap">{user.fullName}</td>
-                    <td className="px-6 py-4 whitespace-nowrap">{user.email}</td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span className="px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">
-                        {user.role}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      {new Date(user.createdAt).toLocaleDateString()}
-                    </td>
+    <DashboardLayout
+      eyebrow="Administration"
+      title="User accounts"
+      description="Every account with access to the DiDa Transit platform."
+    >
+      {loading ? (
+        <LoadingState />
+      ) : (
+        <Card>
+          <CardHeader
+            title="All users"
+            description={`${filteredUsers.length} of ${users.length} accounts`}
+            actions={
+              <SearchInput
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search users..."
+                className="w-full sm:w-64"
+              />
+            }
+          />
+
+          {filteredUsers.length === 0 ? (
+            <EmptyState
+              icon={<UsersIcon className="h-4 w-4" />}
+              title={users.length === 0 ? 'No users yet' : 'No matching users'}
+              description={
+                users.length === 0
+                  ? 'Accounts will appear here once they are created.'
+                  : 'Try a different name, email, or role.'
+              }
+            />
+          ) : (
+            <TableWrap>
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>User</Th>
+                    <Th>Role</Th>
+                    <Th>Status</Th>
+                    <Th>Joined</Th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </div>
+                </thead>
+                <tbody>
+                  {filteredUsers.map((user) => (
+                    <Tr key={user._id}>
+                      <Td>
+                        <div className="flex items-center gap-3">
+                          <Avatar name={user.fullName} />
+                          <div className="min-w-0">
+                            <p className="truncate text-[13px] font-medium text-ink">
+                              {user.fullName}
+                            </p>
+                            <p className="truncate text-xs text-muted">{user.email}</p>
+                          </div>
+                        </div>
+                      </Td>
+                      <Td>
+                        <Badge tone={roleTones[user.role] || 'neutral'}>
+                          {roleLabels[user.role] || user.role}
+                        </Badge>
+                      </Td>
+                      <Td>
+                        <span className="inline-flex items-center gap-1.5 text-xs text-muted">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                          Active
+                        </span>
+                      </Td>
+                      <Td className="whitespace-nowrap text-xs text-muted">
+                        {new Date(user.createdAt).toLocaleDateString()}
+                      </Td>
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
+            </TableWrap>
+          )}
+        </Card>
+      )}
+    </DashboardLayout>
   );
 };
 
