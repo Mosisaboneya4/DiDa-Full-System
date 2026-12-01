@@ -23,7 +23,16 @@ const ticketSchema = new mongoose.Schema({
   },
   cardUID: {
     type: String,
-    required: true
+    default: null
+  },
+  phonePayToken: {
+    type: String,
+    default: null
+  },
+  paymentMethod: {
+    type: String,
+    enum: ['card', 'phone'],
+    default: 'card'
   },
   fareAmount: {
     type: Number,
@@ -39,6 +48,7 @@ const ticketSchema = new mongoose.Schema({
 });
 
 ticketSchema.index({ cardUID: 1, busId: 1, status: 1, createdAt: -1 });
+ticketSchema.index({ phonePayToken: 1, status: 1, createdAt: -1 });
 ticketSchema.index({ driverId: 1, createdAt: -1 });
 ticketSchema.index({ status: 1, createdAt: -1 });
 

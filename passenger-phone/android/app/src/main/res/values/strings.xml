@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_pay_service_description" translatable="false">DiDa phone fare payment</string>
+    <string name="phone_pay_aid_group" translatable="false">DiDa payment</string>
+</resources>

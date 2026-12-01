@@ -133,6 +133,52 @@ Both files are gitignored. Without `key.properties`, release builds fall back to
 
 ---
 
+## NFC payments
+
+Both apps declare the `NFC` permission and `android.hardware.nfc` as optional, so the apps still install on phones without NFC and show the manual fallback.
+
+The passenger app also declares an HCE (Host Card Emulation) service in `PhonePayApduService.kt`:
+
+- AID: `F044494441504159` (`DIDAPAY`)
+- APDU service config: `android/app/src/main/res/xml/apduservice.xml`
+- The Flutter side pushes the short-lived token through the `com.dida.passenger_phone/phone_pay` MethodChannel.
+- The driver app selects the same AID over ISO-DEP, reads the token, and sends it to `POST /api/driver/verify-card` with `source: "phone"`.
+
+`minSdk` is 24, which is above the Android 4.4 (API 19) requirement for HCE.
+
+**NFC does not work on emulators.** Use two physical Android phones for the phone-to-phone test, or one phone plus a physical NFC card.
+
+### Physical-device test
+
+Passenger card scan:
+
+1. Install the passenger APK on an NFC phone and sign in as `passenger@dida.com` / `password123`.
+2. Open **Cards → Add new card**. The animated scan screen should start automatically.
+3. Hold a physical NFC card against the back of the phone. The card should appear in **My Cards** without typing anything.
+4. Tap the same card again. The app should show a clear "already registered to your account" message.
+5. Register the same UID from another passenger account. The app should show "already registered to another passenger".
+6. On a phone without NFC, open **Add new card** and confirm only the manual card-ID form is shown.
+7. Turn NFC off and open **Add new card**. The app should show a dialog with **Open settings** and **Enter manually**.
+
+Driver card reader:
+
+1. Install the driver APK on a second NFC phone and sign in as `john.driver@dida.com` / `password123`.
+2. Tap **Start card reader**. The screen should show **Waiting for tap...**.
+3. Tap a registered passenger card. The full-screen green result should show the passenger name, fare, and remaining balance.
+4. Tap the same card again immediately. The red result should say **Already paid**.
+5. Tap an unknown card. The red result should say **Card not registered**.
+6. Wait about two seconds. The reader should return to **Waiting for tap...** automatically.
+7. Tap **Use external reader**. The keyboard-wedge field should appear focused and stay focused after each submit.
+
+Phone-to-phone payment:
+
+1. On the passenger phone, open **Wallet → Pay with phone**. A pass should be created with a countdown.
+2. On the driver phone, start the reader and hold the passenger phone against it.
+3. The driver should show the green result with the passenger name, fare, and remaining balance.
+4. Keep the passenger pass open and tap the same phone again. The driver should reject it with **Payment token already used**.
+5. Wait for the passenger pass to expire (about two minutes) or force an expired token in the database, then tap again. The driver should reject it with **Payment token expired**.
+6. Confirm the passenger wallet, trip history, notification, and operator revenue all update after a successful phone payment.
+
 ## Notes
 
 - `INTERNET` permission is declared in the main manifest. Without it, release APKs cannot call the API — debug builds only work because Flutter adds the permission in the debug manifest.

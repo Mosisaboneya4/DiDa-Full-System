@@ -16,6 +16,9 @@ router.post('/cards/register', passengerController.registerCard);
 router.get('/cards', passengerController.getCards);
 router.delete('/cards/:id', passengerController.deleteCard);
 
+// Phone-to-phone NFC payment
+router.post('/phone-pay/token', passengerController.createPhonePayToken);
+
 // Wallet
 router.get('/wallet/balance', passengerController.getBalance);
 router.post('/wallet/topup', passengerController.topUp);

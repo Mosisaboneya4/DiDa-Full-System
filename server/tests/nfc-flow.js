@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 
 const User = require('../models/User');
 const NFCCard = require('../models/NFCCard');
+const PhonePayToken = require('../models/PhonePayToken');
 const Wallet = require('../models/Wallet');
 const Ticket = require('../models/Ticket');
 const Transaction = require('../models/Transaction');
@@ -17,6 +18,8 @@ const BASE_URL = process.env.API_URL || 'http://localhost:5000';
 
 const PASSENGER_EMAIL = 'nfc.test@dida.com';
 const DRAIN_EMAIL = 'nfc.drain@dida.com';
+const PHONE_EMAIL = 'nfc.phone@dida.com';
+const PHONE_DRAIN_EMAIL = 'nfc.phone.drain@dida.com';
 const PASSENGER_PASSWORD = 'password123';
 const TEST_CARD = 'TEST-001';
 const SECOND_CARD = 'SECOND-001';
@@ -77,9 +80,11 @@ const login = async (path, email, password = PASSENGER_PASSWORD) => {
 
 const cleanup = async () => {
   const testUsers = await User.find({
-    email: { $in: [PASSENGER_EMAIL, DRAIN_EMAIL] }
+    email: { $in: [PASSENGER_EMAIL, DRAIN_EMAIL, PHONE_EMAIL, PHONE_DRAIN_EMAIL] }
   }).select('_id');
   const passengerIds = testUsers.map((user) => user._id);
+
+  await PhonePayToken.deleteMany({ passengerId: { $in: passengerIds } });
 
   const testCards = await NFCCard.find({
     $or: [
@@ -177,7 +182,7 @@ const run = async () => {
     expectedStatus: 400
   });
   check(
-    duplicateCard.body.message === 'Card already registered',
+    duplicateCard.body.message === 'This card is already registered to your account',
     'Existing UID cannot be registered again',
     duplicateCard.body
   );
@@ -206,6 +211,17 @@ const run = async () => {
 
   const assignedAfterOnline = await request('GET', '/api/driver/assigned-route', { token: driverToken });
   check(assignedAfterOnline.body.data.isOnline === true, 'Online state persists');
+
+  // Reporting endpoints aggregate across the whole shared database. Capture
+  // the existing demo data so the checks below assert this run's delta.
+  console.log('\nBaseline reporting data');
+  const operatorToken = await login('/api/auth/login', OPERATOR_EMAIL);
+  const authorityToken = await login('/api/auth/login', AUTHORITY_EMAIL);
+  const adminToken = await login('/api/auth/login', ADMIN_EMAIL);
+  const baselineRevenue = (await request('GET', '/api/operator/revenue', { token: operatorToken })).body.data;
+  const baselineReport = (await request('GET', '/api/authority/reports', { token: authorityToken })).body.data
+    .summary;
+  const baselineSummary = (await request('GET', '/api/driver/trip-summary', { token: driverToken })).body.data;
 
   console.log('\nFlow 3 - NFC verification and fare charging');
   const firstTap = await request('POST', '/api/driver/verify-card', {
@@ -278,10 +294,10 @@ const run = async () => {
   const duplicateAcrossPassenger = await request('POST', '/api/passenger/cards/register', {
     token: passengerToken,
     body: { cardUID: DRAIN_CARD, nickname: 'Stolen Card' },
-    expectedStatus: 400
+    expectedStatus: 409
   });
   check(
-    duplicateAcrossPassenger.body.message === 'Card already registered',
+    duplicateAcrossPassenger.body.message === 'This card is already registered to another passenger',
     'One physical UID cannot belong to two passengers'
   );
 
@@ -327,27 +343,58 @@ const run = async () => {
   check(myComplaints.body.data.length === 1, 'Passenger can list their complaints');
 
   console.log('\nFlow 5 - Operator, authority, and admin reporting');
-  const operatorToken = await login('/api/auth/login', OPERATOR_EMAIL);
   const revenue = await request('GET', '/api/operator/revenue', { token: operatorToken });
   const revenueData = revenue.body.data;
-  check(revenueData.totalRevenue === 30, 'Operator revenue totals 30 ETB from completed tickets', revenueData.totalRevenue);
-  check(revenueData.totalDebitAmount === 30, 'Operator debit transactions total 30 ETB');
+  const revenueDelta = revenueData.totalRevenue - baselineRevenue.totalRevenue;
+  const debitDelta = revenueData.totalDebitAmount - baselineRevenue.totalDebitAmount;
+  check(revenueDelta === 30, 'Operator revenue increases by 30 ETB from completed tickets', revenueDelta);
+  check(debitDelta === 30, 'Operator debit transactions increase by 30 ETB', debitDelta);
   const busRow = revenueData.byBus.find((row) => row.label === 'BUS-001');
+  const baselineBusRow = baselineRevenue.byBus.find((row) => row.label === 'BUS-001');
   const routeRow = revenueData.byRoute.find((row) => row.label?.includes('Route 101'));
+  const baselineRouteRow = baselineRevenue.byRoute.find((row) => row.label?.includes('Route 101'));
   const driverRow = revenueData.byDriver.find((row) => row.label === 'John Smith');
-  check(busRow?.trips === 2 && busRow?.ticketRevenue === 30, 'Revenue aggregates by bus', busRow);
-  check(routeRow?.trips === 2 && routeRow?.ticketRevenue === 30, 'Revenue aggregates by route', routeRow);
-  check(driverRow?.trips === 2 && driverRow?.debitTransactions === 2, 'Revenue aggregates by driver', driverRow);
+  const baselineDriverRow = baselineRevenue.byDriver.find((row) => row.label === 'John Smith');
+  check(
+    busRow?.trips - (baselineBusRow?.trips || 0) === 2 &&
+      busRow?.ticketRevenue - (baselineBusRow?.ticketRevenue || 0) === 30,
+    'Revenue aggregates by bus',
+    busRow
+  );
+  check(
+    routeRow?.trips - (baselineRouteRow?.trips || 0) === 2 &&
+      routeRow?.ticketRevenue - (baselineRouteRow?.ticketRevenue || 0) === 30,
+    'Revenue aggregates by route',
+    routeRow
+  );
+  check(
+    driverRow?.trips - (baselineDriverRow?.trips || 0) === 2 &&
+      driverRow?.debitTransactions - (baselineDriverRow?.debitTransactions || 0) === 2,
+    'Revenue aggregates by driver',
+    driverRow
+  );
 
-  const authorityToken = await login('/api/auth/login', AUTHORITY_EMAIL);
   const reports = await request('GET', '/api/authority/reports', { token: authorityToken });
   const reportData = reports.body.data;
-  check(reportData.summary.completedTickets === 2, 'Authority report counts completed trips', reportData.summary);
-  check(reportData.summary.failedTickets === 1, 'Authority report counts failed taps', reportData.summary);
-  check(reportData.summary.totalRevenue === 30, 'Authority report totals revenue');
-  check(reportData.failedTickets[0].cardUID === DRAIN_CARD, 'Failed tap report includes the card UID');
+  check(
+    reportData.summary.completedTickets - baselineReport.completedTickets === 2,
+    'Authority report counts completed trips',
+    reportData.summary
+  );
+  check(
+    reportData.summary.failedTickets - baselineReport.failedTickets === 1,
+    'Authority report counts failed taps',
+    reportData.summary
+  );
+  check(
+    reportData.summary.totalRevenue - baselineReport.totalRevenue === 30,
+    'Authority report totals revenue'
+  );
+  check(
+    reportData.failedTickets.some((ticket) => ticket.cardUID === DRAIN_CARD),
+    'Failed tap report includes the card UID'
+  );
 
-  const adminToken = await login('/api/auth/login', ADMIN_EMAIL);
   const configBefore = await request('GET', '/api/admin/config', { token: adminToken });
   check(configBefore.body.data.duplicateTapCooldownMinutes === 2, 'Admin config starts with a 2-minute cooldown');
 
@@ -389,8 +436,15 @@ const run = async () => {
   });
 
   const summary = await request('GET', '/api/driver/trip-summary', { token: driverToken });
-  check(summary.body.data.totalTrips === 3, "Driver's Trip Summary counts today's completed taps", summary.body.data);
-  check(summary.body.data.totalRevenue === 50, "Driver's Trip Summary totals today's revenue");
+  check(
+    summary.body.data.totalTrips - baselineSummary.totalTrips === 3,
+    "Driver's Trip Summary counts today's completed taps",
+    summary.body.data
+  );
+  check(
+    summary.body.data.totalRevenue - baselineSummary.totalRevenue === 50,
+    "Driver's Trip Summary totals today's revenue"
+  );
 
   const finalWallet = await request('GET', '/api/passenger/wallet/balance', { token: passengerToken });
   check(finalWallet.body.data.balance === 50, 'Wallet ends at 50 ETB after three successful fares');
@@ -417,6 +471,161 @@ const run = async () => {
     passengerId: registration.body.data.user.id
   });
   check(notificationCount === 3, 'Database stores three fare notifications');
+
+  console.log('\nFlow 6 - Phone-to-phone token payments');
+  const phoneRegistration = await request('POST', '/api/passenger/register', {
+    body: {
+      fullName: 'NFC Phone Passenger',
+      email: PHONE_EMAIL,
+      password: PASSENGER_PASSWORD
+    },
+    expectedStatus: 201
+  });
+  const phonePassengerToken = phoneRegistration.body.data.token;
+
+  await request('POST', '/api/passenger/wallet/topup', {
+    token: phonePassengerToken,
+    body: { amount: 100 }
+  });
+
+  const phoneTokenResponse = await request('POST', '/api/passenger/phone-pay/token', {
+    token: phonePassengerToken
+  });
+  const payToken = phoneTokenResponse.body.data.token;
+  check(/^[a-f0-9]{32}$/.test(payToken), 'Phone-pay token is a 32-character hex string', payToken);
+  check(phoneTokenResponse.body.data.expiresIn === 120, 'Phone-pay token expires in about 2 minutes');
+
+  const phoneTap = await request('POST', '/api/driver/verify-card', {
+    token: driverToken,
+    body: { token: payToken, source: 'phone' }
+  });
+  check(phoneTap.body.valid === true, 'Phone token payment succeeds', phoneTap.body);
+  check(phoneTap.body.passengerName === 'NFC Phone Passenger', 'Phone payment returns the passenger name');
+  check(phoneTap.body.fareAmount === 15, 'Phone payment uses the server-derived fare');
+  check(phoneTap.body.remainingBalance === 85, 'Phone payment deducts the fare from the wallet');
+
+  const replayedPhoneTap = await request('POST', '/api/driver/verify-card', {
+    token: driverToken,
+    body: { token: payToken, source: 'phone' }
+  });
+  check(replayedPhoneTap.body.valid === false, 'Replayed phone token is rejected');
+  check(
+    replayedPhoneTap.body.reason === 'Payment token already used',
+    'Replayed token returns "Payment token already used"',
+    replayedPhoneTap.body
+  );
+
+  const phoneTicket = await Ticket.findOne({ phonePayToken: payToken, status: 'Completed' });
+  check(Boolean(phoneTicket), 'Phone payment creates a Completed Ticket');
+  check(phoneTicket.paymentMethod === 'phone', 'Ticket records the phone payment method');
+  check(phoneTicket.cardUID === null, 'Phone ticket has no card UID');
+
+  const phoneWallet = await request('GET', '/api/passenger/wallet/balance', { token: phonePassengerToken });
+  check(phoneWallet.body.data.balance === 85, 'Phone passenger wallet is debited');
+
+  const phoneTrips = await request('GET', '/api/passenger/trips/history', { token: phonePassengerToken });
+  check(phoneTrips.body.data.length === 1, 'Phone payment appears in trip history');
+  check(phoneTrips.body.data[0].paymentMethod === 'phone', 'Trip history marks the phone payment');
+
+  const phoneTransactions = await request('GET', '/api/passenger/wallet/transactions', {
+    token: phonePassengerToken
+  });
+  check(
+    phoneTransactions.body.data.some((transaction) => transaction.type === 'debit' && transaction.amount === 15),
+    'Phone payment creates a wallet debit'
+  );
+
+  const phoneNotifications = await request('GET', '/api/passenger/notifications', {
+    token: phonePassengerToken
+  });
+  check(phoneNotifications.body.data.length === 1, 'Phone payment creates a notification');
+
+  const revenueAfterPhone = await request('GET', '/api/operator/revenue', { token: operatorToken });
+  const revenueAfterPhoneDelta = revenueAfterPhone.body.data.totalRevenue - baselineRevenue.totalRevenue;
+  check(
+    revenueAfterPhoneDelta === 65,
+    'Operator revenue includes the phone payment',
+    revenueAfterPhoneDelta
+  );
+
+  const expiredTokenResponse = await request('POST', '/api/passenger/phone-pay/token', {
+    token: phonePassengerToken
+  });
+  const expiredPayToken = expiredTokenResponse.body.data.token;
+  await PhonePayToken.updateOne(
+    { token: expiredPayToken },
+    { $set: { expiresAt: new Date(Date.now() - 1000) } }
+  );
+  const expiredPhoneTap = await request('POST', '/api/driver/verify-card', {
+    token: driverToken,
+    body: { token: expiredPayToken, source: 'phone' }
+  });
+  check(expiredPhoneTap.body.valid === false, 'Expired phone token is rejected');
+  check(
+    expiredPhoneTap.body.reason === 'Payment token expired',
+    'Expired token returns "Payment token expired"',
+    expiredPhoneTap.body
+  );
+
+  const unknownPhoneTap = await request('POST', '/api/driver/verify-card', {
+    token: driverToken,
+    body: { token: 'deadbeefdeadbeefdeadbeefdeadbeef', source: 'phone' }
+  });
+  check(unknownPhoneTap.body.valid === false, 'Unknown phone token is rejected');
+  check(
+    unknownPhoneTap.body.reason === 'Payment token not found',
+    'Unknown token returns "Payment token not found"',
+    unknownPhoneTap.body
+  );
+
+  const phoneDrainRegistration = await request('POST', '/api/passenger/register', {
+    body: {
+      fullName: 'NFC Phone Drain Passenger',
+      email: PHONE_DRAIN_EMAIL,
+      password: PASSENGER_PASSWORD
+    },
+    expectedStatus: 201
+  });
+  const phoneDrainJwt = phoneDrainRegistration.body.data.token;
+
+  const phoneDrainTokenResponse = await request('POST', '/api/passenger/phone-pay/token', {
+    token: phoneDrainJwt
+  });
+  const phoneDrainPayToken = phoneDrainTokenResponse.body.data.token;
+
+  const phoneDrainTap = await request('POST', '/api/driver/verify-card', {
+    token: driverToken,
+    body: { token: phoneDrainPayToken, source: 'phone' }
+  });
+  check(phoneDrainTap.body.valid === false, 'Phone payment with an empty wallet is rejected');
+  check(
+    phoneDrainTap.body.reason === 'Insufficient balance',
+    'Empty phone wallet returns "Insufficient balance"'
+  );
+
+  const phoneDrainFailedTicket = await Ticket.findOne({
+    phonePayToken: phoneDrainPayToken,
+    status: 'Failed'
+  });
+  check(Boolean(phoneDrainFailedTicket), 'Failed phone payment records a Failed Ticket');
+
+  const phoneDrainTokenDoc = await PhonePayToken.findOne({ token: phoneDrainPayToken });
+  check(phoneDrainTokenDoc.usedAt === null, 'Failed phone payment does not consume the token');
+
+  await request('POST', '/api/passenger/wallet/topup', {
+    token: phoneDrainJwt,
+    body: { amount: 15 }
+  });
+  const phoneDrainRetry = await request('POST', '/api/driver/verify-card', {
+    token: driverToken,
+    body: { token: phoneDrainPayToken, source: 'phone' }
+  });
+  check(
+    phoneDrainRetry.body.valid === true,
+    'Retry after top-up succeeds with the same token',
+    phoneDrainRetry.body
+  );
+  check(phoneDrainRetry.body.remainingBalance === 0, 'Retry deducts the fare and leaves 0 ETB');
 
   console.log(`\n${passed} checks passed. NFC flow is working end to end.`);
 };

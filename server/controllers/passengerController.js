@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const NFCCard = require('../models/NFCCard');
+const PhonePayToken = require('../models/PhonePayToken');
 const Wallet = require('../models/Wallet');
 const Ticket = require('../models/Ticket');
 const Transaction = require('../models/Transaction');
@@ -9,8 +10,12 @@ const Driver = require('../models/Driver');
 const Route = require('../models/Route');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 
 const JWT_SECRET = process.env.JWT_SECRET;
+
+const PHONE_PAY_TOKEN_TTL_MS = 2 * 60 * 1000;
+const PHONE_PAY_TOKEN_RETENTION_MS = 15 * 60 * 1000;
 
 // Register
 exports.register = async (req, res) => {
@@ -118,7 +123,17 @@ exports.registerCard = async (req, res) => {
     // A physical UID may only be linked to one passenger, whether active or not.
     const existingCard = await NFCCard.findOne({ cardUID });
     if (existingCard) {
-      return res.status(400).json({ success: false, message: 'Card already registered' });
+      if (String(existingCard.passengerId) === String(passengerId)) {
+        return res.status(400).json({
+          success: false,
+          message: 'This card is already registered to your account'
+        });
+      }
+
+      return res.status(409).json({
+        success: false,
+        message: 'This card is already registered to another passenger'
+      });
     }
 
     const card = await NFCCard.create({
@@ -128,6 +143,33 @@ exports.registerCard = async (req, res) => {
     });
 
     res.status(201).json({ success: true, data: card });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// Create a short-lived, single-use token for phone-to-phone NFC payment.
+exports.createPhonePayToken = async (req, res) => {
+  try {
+    const token = crypto.randomBytes(16).toString('hex');
+    const expiresAt = new Date(Date.now() + PHONE_PAY_TOKEN_TTL_MS);
+    const deleteAt = new Date(expiresAt.getTime() + PHONE_PAY_TOKEN_RETENTION_MS);
+
+    const phonePayToken = await PhonePayToken.create({
+      token,
+      passengerId: req.user._id,
+      expiresAt,
+      deleteAt
+    });
+
+    res.json({
+      success: true,
+      data: {
+        token: phonePayToken.token,
+        expiresAt: phonePayToken.expiresAt,
+        expiresIn: Math.floor(PHONE_PAY_TOKEN_TTL_MS / 1000)
+      }
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

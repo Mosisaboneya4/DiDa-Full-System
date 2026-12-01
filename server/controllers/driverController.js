@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const NFCCard = require('../models/NFCCard');
+const PhonePayToken = require('../models/PhonePayToken');
 const Wallet = require('../models/Wallet');
 const Ticket = require('../models/Ticket');
 const Transaction = require('../models/Transaction');
@@ -47,156 +48,276 @@ exports.login = async (req, res) => {
 };
 
 const normalizeCardUID = (value) => String(value || '').trim().toUpperCase();
+const normalizePhoneToken = (value) => String(value || '').trim().toLowerCase();
 
-// Verify NFC Card (atomic transaction)
+const getDriverAndRoute = async (userId) => {
+  const driver = await Driver.findOne({ userId }).populate({
+    path: 'assignedBusId',
+    populate: { path: 'assignedRouteId' }
+  });
+
+  if (!driver || !driver.assignedBusId) {
+    return { reason: 'Driver is not assigned to a bus' };
+  }
+
+  const route = driver.assignedBusId.assignedRouteId;
+  if (!route) {
+    return { reason: 'No route is assigned to this bus' };
+  }
+
+  return { driver, route };
+};
+
+const recordFailedTicket = async ({
+  passengerId,
+  driver,
+  route,
+  cardUID = null,
+  phonePayToken = null,
+  paymentMethod
+}) => {
+  await Ticket.create({
+    passengerId,
+    driverId: driver._id,
+    busId: driver.assignedBusId._id,
+    routeId: route._id,
+    cardUID,
+    phonePayToken,
+    paymentMethod,
+    fareAmount: Number(route.fareAmount),
+    status: 'Failed'
+  });
+};
+
+const chargeWallet = async ({
+  session,
+  walletId,
+  passengerId,
+  driver,
+  route,
+  cardUID = null,
+  phonePayToken = null,
+  paymentMethod,
+  fareAmount
+}) => {
+  const wallet = await Wallet.findById(walletId).session(session);
+  if (!wallet || wallet.balance < fareAmount) {
+    return { ok: false, reason: 'Insufficient balance' };
+  }
+
+  const remainingBalance = wallet.balance - fareAmount;
+  wallet.balance = remainingBalance;
+  wallet.lastUpdated = new Date();
+  await wallet.save({ session });
+
+  const [ticket] = await Ticket.create([{
+    passengerId,
+    driverId: driver._id,
+    busId: driver.assignedBusId._id,
+    routeId: route._id,
+    cardUID,
+    phonePayToken,
+    paymentMethod,
+    fareAmount,
+    status: 'Completed'
+  }], { session });
+
+  await Transaction.create([{
+    walletId: wallet._id,
+    passengerId,
+    ticketId: ticket._id,
+    busId: driver.assignedBusId._id,
+    routeId: route._id,
+    driverId: driver._id,
+    type: 'debit',
+    amount: fareAmount,
+    description: `Bus fare - ${route.routeName}`
+  }], { session });
+
+  await Notification.create([{
+    passengerId,
+    title: 'Fare charged',
+    message: `Fare of ${fareAmount.toFixed(2)} ETB charged on ${route.routeName}`,
+    type: 'fare',
+    amount: fareAmount,
+    routeId: route._id,
+    ticketId: ticket._id
+  }], { session });
+
+  return { ok: true, remainingBalance };
+};
+
+// Verify a physical NFC card or a single-use phone-pay token.
+// The route and fare are always derived from the driver's assigned bus.
 exports.verifyCard = async (req, res) => {
   let session;
 
   try {
     const cardUID = normalizeCardUID(req.body.cardUID);
+    const phonePayToken = normalizePhoneToken(req.body.token);
+    const isPhonePayment = Boolean(phonePayToken);
 
-    if (!cardUID) {
+    if (!cardUID && !phonePayToken) {
       return res.json({ valid: false, reason: 'Card not registered' });
     }
 
-    // The route is always derived from the driver's assigned bus. Never trust
-    // a client-supplied routeId for fare calculation.
-    const driver = await Driver.findOne({ userId: req.user._id }).populate({
-      path: 'assignedBusId',
-      populate: { path: 'assignedRouteId' }
-    });
-
-    if (!driver || !driver.assignedBusId) {
-      return res.json({
-        valid: false,
-        reason: 'Driver is not assigned to a bus'
-      });
-    }
-
-    const route = driver.assignedBusId.assignedRouteId;
-    if (!route) {
-      return res.json({
-        valid: false,
-        reason: 'No route is assigned to this bus'
-      });
-    }
-
-    // Look up NFC Card
-    const card = await NFCCard.findOne({ cardUID, isActive: true });
-    if (!card) {
-      return res.json({
-        valid: false,
-        reason: 'Card not registered'
-      });
-    }
-
-    const config = await getSystemConfig();
-    const cooldownMinutes = Number(config.duplicateTapCooldownMinutes ?? 2);
-
-    // Duplicate-tap guard: the same card on the same bus cannot be charged
-    // twice inside the configured window. A tap on another bus is a new trip.
-    if (cooldownMinutes > 0) {
-      const duplicate = await Ticket.findOne({
-        cardUID,
-        busId: driver.assignedBusId._id,
-        status: 'Completed',
-        createdAt: {
-          $gte: new Date(Date.now() - cooldownMinutes * 60 * 1000)
-        }
-      });
-
-      if (duplicate) {
-        return res.json({ valid: false, reason: 'Already paid' });
-      }
+    const { driver, route, reason: assignmentReason } = await getDriverAndRoute(req.user._id);
+    if (assignmentReason) {
+      return res.json({ valid: false, reason: assignmentReason });
     }
 
     const fareAmount = Number(route.fareAmount);
-    const wallet = await Wallet.findOne({ passengerId: card.passengerId });
+    const config = await getSystemConfig();
+    const cooldownMinutes = Number(config.duplicateTapCooldownMinutes ?? 2);
 
-    if (!wallet || wallet.balance < fareAmount) {
-      await Ticket.create({
+    if (!isPhonePayment) {
+      // Physical card flow.
+      const card = await NFCCard.findOne({ cardUID, isActive: true });
+      if (!card) {
+        return res.json({ valid: false, reason: 'Card not registered' });
+      }
+
+      if (cooldownMinutes > 0) {
+        const duplicate = await Ticket.findOne({
+          cardUID,
+          busId: driver.assignedBusId._id,
+          status: 'Completed',
+          createdAt: {
+            $gte: new Date(Date.now() - cooldownMinutes * 60 * 1000)
+          }
+        });
+
+        if (duplicate) {
+          return res.json({ valid: false, reason: 'Already paid' });
+        }
+      }
+
+      const wallet = await Wallet.findOne({ passengerId: card.passengerId });
+      if (!wallet || wallet.balance < fareAmount) {
+        await recordFailedTicket({
+          passengerId: card.passengerId,
+          driver,
+          route,
+          cardUID,
+          paymentMethod: 'card'
+        });
+        return res.json({ valid: false, reason: 'Insufficient balance' });
+      }
+
+      session = await mongoose.startSession();
+      session.startTransaction();
+
+      const charge = await chargeWallet({
+        session,
+        walletId: wallet._id,
         passengerId: card.passengerId,
-        driverId: driver._id,
-        busId: driver.assignedBusId._id,
-        routeId: route._id,
+        driver,
+        route,
         cardUID,
-        fareAmount,
-        status: 'Failed'
+        paymentMethod: 'card',
+        fareAmount
       });
 
-      return res.json({ valid: false, reason: 'Insufficient balance' });
+      if (!charge.ok) {
+        await session.abortTransaction();
+        await recordFailedTicket({
+          passengerId: card.passengerId,
+          driver,
+          route,
+          cardUID,
+          paymentMethod: 'card'
+        });
+        return res.json({ valid: false, reason: charge.reason });
+      }
+
+      const passenger = await User.findById(card.passengerId).session(session);
+      await session.commitTransaction();
+
+      return res.json({
+        valid: true,
+        passengerName: passenger?.fullName || 'Passenger',
+        fareAmount,
+        remainingBalance: charge.remainingBalance
+      });
     }
 
+    // Phone-pay token flow. The token is consumed in the same transaction as
+    // the fare deduction, so a replayed or concurrent request cannot charge
+    // twice.
     session = await mongoose.startSession();
     session.startTransaction();
 
-    // Re-read the wallet inside the transaction so concurrent taps cannot
-    // spend the same balance twice.
-    const walletInSession = await Wallet.findById(wallet._id).session(session);
-    if (!walletInSession || walletInSession.balance < fareAmount) {
+    const tokenDoc = await PhonePayToken.findOne({ token: phonePayToken }).session(session);
+    if (!tokenDoc) {
       await session.abortTransaction();
+      return res.json({ valid: false, reason: 'Payment token not found' });
+    }
 
-      await Ticket.create({
-        passengerId: card.passengerId,
-        driverId: driver._id,
-        busId: driver.assignedBusId._id,
-        routeId: route._id,
-        cardUID,
-        fareAmount,
-        status: 'Failed'
+    if (tokenDoc.usedAt) {
+      await session.abortTransaction();
+      return res.json({ valid: false, reason: 'Payment token already used' });
+    }
+
+    if (tokenDoc.expiresAt.getTime() <= Date.now()) {
+      await session.abortTransaction();
+      return res.json({ valid: false, reason: 'Payment token expired' });
+    }
+
+    tokenDoc.usedAt = new Date();
+    tokenDoc.usedByDriverId = driver._id;
+    tokenDoc.usedBusId = driver.assignedBusId._id;
+    await tokenDoc.save({ session });
+
+    const passenger = await User.findById(tokenDoc.passengerId).session(session);
+    if (!passenger) {
+      await session.abortTransaction();
+      return res.json({ valid: false, reason: 'Passenger not found' });
+    }
+
+    const wallet = await Wallet.findOne({ passengerId: tokenDoc.passengerId }).session(session);
+    if (!wallet) {
+      await session.abortTransaction();
+      await recordFailedTicket({
+        passengerId: tokenDoc.passengerId,
+        driver,
+        route,
+        phonePayToken,
+        paymentMethod: 'phone'
       });
-
       return res.json({ valid: false, reason: 'Insufficient balance' });
     }
 
-    const remainingBalance = walletInSession.balance - fareAmount;
-    walletInSession.balance = remainingBalance;
-    walletInSession.lastUpdated = new Date();
-    await walletInSession.save({ session });
+    const charge = await chargeWallet({
+      session,
+      walletId: wallet._id,
+      passengerId: tokenDoc.passengerId,
+      driver,
+      route,
+      phonePayToken,
+      paymentMethod: 'phone',
+      fareAmount
+    });
 
-    const [ticket] = await Ticket.create([{
-      passengerId: card.passengerId,
-      driverId: driver._id,
-      busId: driver.assignedBusId._id,
-      routeId: route._id,
-      cardUID,
-      fareAmount,
-      status: 'Completed'
-    }], { session });
-
-    await Transaction.create([{
-      walletId: walletInSession._id,
-      passengerId: card.passengerId,
-      ticketId: ticket._id,
-      busId: driver.assignedBusId._id,
-      routeId: route._id,
-      driverId: driver._id,
-      type: 'debit',
-      amount: fareAmount,
-      description: `Bus fare - ${route.routeName}`
-    }], { session });
-
-    await Notification.create([{
-      passengerId: card.passengerId,
-      title: 'Fare charged',
-      message: `Fare of ${fareAmount.toFixed(2)} ETB charged on ${route.routeName}`,
-      type: 'fare',
-      amount: fareAmount,
-      routeId: route._id,
-      ticketId: ticket._id
-    }], { session });
+    if (!charge.ok) {
+      await session.abortTransaction();
+      await recordFailedTicket({
+        passengerId: tokenDoc.passengerId,
+        driver,
+        route,
+        phonePayToken,
+        paymentMethod: 'phone'
+      });
+      return res.json({ valid: false, reason: charge.reason });
+    }
 
     await session.commitTransaction();
 
-    const passenger = await User.findById(card.passengerId);
-
-    res.json({
+    return res.json({
       valid: true,
-      passengerName: passenger?.fullName || 'Passenger',
+      passengerName: passenger.fullName || 'Passenger',
       fareAmount,
-      remainingBalance
+      remainingBalance: charge.remainingBalance
     });
-
   } catch (error) {
     if (session?.inTransaction()) {
       await session.abortTransaction();
