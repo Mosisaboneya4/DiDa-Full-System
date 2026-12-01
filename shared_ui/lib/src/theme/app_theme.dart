@@ -113,7 +113,8 @@ class DidaTheme {
             letterSpacing: 0.3,
             color: DidaColors.textSecondary,
           ),
-        );
+        )
+        .apply(fontFamily: 'PlusJakartaSans');
 
     final scheme =
         const ColorScheme.dark(
