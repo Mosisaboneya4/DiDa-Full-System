@@ -6,6 +6,7 @@ on:
     tags: ['driver-v*']
     paths:
       - 'driver-phone/**'
+      - 'shared_ui/**'
       - '.github/workflows/android-driver.yml'
   workflow_dispatch:
 

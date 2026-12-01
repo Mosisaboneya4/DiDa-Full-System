@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dida_ui/dida_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,7 +10,10 @@ import 'package:nfc_manager/nfc_manager.dart';
 import 'package:nfc_manager/nfc_manager_android.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const apiBaseUrl = String.fromEnvironment('API_URL', defaultValue: 'http://10.0.2.2:5000');
+const apiBaseUrl = String.fromEnvironment(
+  'API_URL',
+  defaultValue: 'http://10.0.2.2:5000',
+);
 const _nfcChannel = MethodChannel('com.dida.driver_phone/nfc');
 
 class ApiException implements Exception {
@@ -76,7 +80,9 @@ String formatNfcUid(Uint8List bytes) {
       .toUpperCase();
   final parts = <String>[];
   for (var index = 0; index < hex.length; index += 2) {
-    parts.add(hex.substring(index, index + 2 <= hex.length ? index + 2 : hex.length));
+    parts.add(
+      hex.substring(index, index + 2 <= hex.length ? index + 2 : hex.length),
+    );
   }
   return parts.join(':');
 }
@@ -86,7 +92,9 @@ String normalizeCardUidInput(String value) {
   if (hex.isEmpty) return '';
   final parts = <String>[];
   for (var index = 0; index < hex.length; index += 2) {
-    parts.add(hex.substring(index, index + 2 <= hex.length ? index + 2 : hex.length));
+    parts.add(
+      hex.substring(index, index + 2 <= hex.length ? index + 2 : hex.length),
+    );
   }
   return parts.join(':');
 }
@@ -104,8 +112,42 @@ Future<void> openNfcSettings() async {
   try {
     await _nfcChannel.invokeMethod('openNfcSettings');
   } catch (_) {
-    throw const ApiException('Could not open the NFC settings. Open Settings > NFC and turn it on.');
+    throw const ApiException(
+      'Could not open the NFC settings. Open Settings > NFC and turn it on.',
+    );
   }
+}
+
+String moneyText(dynamic value) {
+  final amount = value is num
+      ? value.toDouble()
+      : double.tryParse('$value') ?? 0;
+  return amount.toStringAsFixed(2);
+}
+
+DateTime? parseTripDate(dynamic value) {
+  if (value == null) return null;
+  return DateTime.tryParse(value.toString())?.toLocal();
+}
+
+String tripTimeText(dynamic value) {
+  final date = parseTripDate(value);
+  if (date == null) return 'Recently';
+  final now = DateTime.now();
+  final sameDay =
+      date.year == now.year && date.month == now.month && date.day == now.day;
+  final hour = date.hour.toString().padLeft(2, '0');
+  final minute = date.minute.toString().padLeft(2, '0');
+  if (sameDay) return 'Today · $hour:$minute';
+  final month = date.month.toString().padLeft(2, '0');
+  final day = date.day.toString().padLeft(2, '0');
+  return '$month/$day · $hour:$minute';
+}
+
+String firstNameText(dynamic value) {
+  final name = value?.toString().trim() ?? '';
+  if (name.isEmpty) return 'Passenger';
+  return name.split(RegExp(r'\s+')).first;
 }
 
 void main() => runApp(const DriverApp());
@@ -115,11 +157,13 @@ class DriverApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        debugShowCheckedModeBanner: false,
-        title: 'DiDa Driver',
-        theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
-        home: const DriverHome(),
-      );
+    debugShowCheckedModeBanner: false,
+    title: 'DiDa Driver',
+    theme: DidaTheme.dark,
+    darkTheme: DidaTheme.dark,
+    themeMode: ThemeMode.dark,
+    home: const DriverHome(),
+  );
 }
 
 class DriverHome extends StatefulWidget {
@@ -144,13 +188,19 @@ class _DriverHomeState extends State<DriverHome> {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
       token = prefs.getString('token');
-      user = prefs.getString('user') == null ? null : jsonDecode(prefs.getString('user')!);
+      user = prefs.getString('user') == null
+          ? null
+          : jsonDecode(prefs.getString('user')!);
       loading = false;
     });
   }
 
   Future<void> _login(String email, String password) async {
-    final result = await Api.request('POST', '/api/driver/login', body: {'email': email, 'password': password});
+    final result = await Api.request(
+      'POST',
+      '/api/driver/login',
+      body: {'email': email, 'password': password},
+    );
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('token', result['data']['token']);
     await prefs.setString('user', jsonEncode(result['data']['user']));
@@ -171,7 +221,9 @@ class _DriverHomeState extends State<DriverHome> {
 
   @override
   Widget build(BuildContext context) {
-    if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     return token == null
         ? LoginPage(onLogin: _login)
         : Dashboard(token: token!, user: user!, onLogout: _logout);
@@ -192,13 +244,22 @@ class _LoginPageState extends State<LoginPage> {
   final password = TextEditingController(text: 'password123');
   bool busy = false;
 
+  @override
+  void dispose() {
+    email.dispose();
+    password.dispose();
+    super.dispose();
+  }
+
   Future<void> submit() async {
     setState(() => busy = true);
     try {
       await widget.onLogin(email.text.trim(), password.text);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.toString())));
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -206,28 +267,91 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Driver sign in')),
-        body: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              TextField(controller: email, decoration: const InputDecoration(labelText: 'Email')),
-              TextField(
-                controller: password,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'Password'),
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 64,
+                      height: 64,
+                      decoration: const BoxDecoration(
+                        color: DidaColors.accent,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        DidaIcons.bus,
+                        color: DidaColors.onAccent,
+                        size: 30,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'DiDa Driver',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1.8,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Collect fares. Keep the bus moving.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 28),
+                  AppCard(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          controller: email,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          autocorrect: false,
+                          decoration: const InputDecoration(
+                            labelText: 'Email',
+                            prefixIcon: Icon(DidaIcons.mail),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: password,
+                          obscureText: true,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => busy ? null : submit(),
+                          decoration: const InputDecoration(
+                            labelText: 'Password',
+                            prefixIcon: Icon(DidaIcons.lock),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        PrimaryButton(
+                          label: 'Sign in',
+                          loading: busy,
+                          onPressed: submit,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 24),
-              FilledButton(
-                onPressed: busy ? null : submit,
-                child: Text(busy ? 'Signing in...' : 'Sign in'),
-              ),
-            ],
+            ),
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 class Dashboard extends StatefulWidget {
@@ -235,201 +359,46 @@ class Dashboard extends StatefulWidget {
   final Map<String, dynamic> user;
   final VoidCallback onLogout;
 
-  const Dashboard({super.key, required this.token, required this.user, required this.onLogout});
+  const Dashboard({
+    super.key,
+    required this.token,
+    required this.user,
+    required this.onLogout,
+  });
 
   @override
   State<Dashboard> createState() => _DashboardState();
 }
 
-class _DashboardState extends State<Dashboard> {
+class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
+  static final _selectAid = Uint8List.fromList(const [
+    0x00,
+    0xA4,
+    0x04,
+    0x00,
+    0x08,
+    0xF0,
+    0x44,
+    0x49,
+    0x44,
+    0x41,
+    0x50,
+    0x41,
+    0x59,
+    0x00,
+  ]);
+
+  int _tab = 0;
   Map<String, dynamic>? assignment;
   Map<String, dynamic>? summary;
   bool online = false;
   bool busy = false;
   NfcAvailability? nfcAvailability;
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-    _checkNfc();
-  }
-
-  Future<void> _load() async {
-    try {
-      final a = await Api.request('GET', '/api/driver/assigned-route', token: widget.token);
-      final s = await Api.request('GET', '/api/driver/trip-summary', token: widget.token);
-      if (!mounted) return;
-      setState(() {
-        assignment = a['data'] as Map<String, dynamic>?;
-        summary = s['data'] as Map<String, dynamic>?;
-        online = assignment?['isOnline'] == true;
-      });
-    } catch (e) {
-      _message(e);
-    }
-  }
-
-  Future<void> _checkNfc() async {
-    final availability = await checkNfcAvailability();
-    if (!mounted) return;
-    setState(() => nfcAvailability = availability);
-  }
-
-  Future<void> _status() async {
-    setState(() => busy = true);
-    try {
-      await Api.request(
-        'POST',
-        online ? '/api/driver/go-offline' : '/api/driver/go-online',
-        token: widget.token,
-      );
-      setState(() => online = !online);
-    } catch (e) {
-      _message(e);
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Future<void> _openReader() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => VerifyPage(token: widget.token)),
-    );
-    if (mounted) await _load();
-  }
-
-  void _message(Object e) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-  }
-
-  String get _nfcLabel => switch (nfcAvailability) {
-        NfcAvailability.enabled => 'NFC reader ready',
-        NfcAvailability.disabled => 'NFC is turned off',
-        NfcAvailability.unsupported => 'No NFC on this phone',
-        null => 'Checking NFC...',
-      };
-
-  IconData get _nfcIcon => switch (nfcAvailability) {
-        NfcAvailability.enabled => Icons.nfc,
-        NfcAvailability.disabled => Icons.nfc_outlined,
-        NfcAvailability.unsupported => Icons.nfc_outlined,
-        null => Icons.nfc_outlined,
-      };
-
-  @override
-  Widget build(BuildContext context) {
-    final bus = assignment?['assignedBusId'];
-    final route = bus?['assignedRouteId'];
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Driver dashboard'),
-        actions: [IconButton(onPressed: widget.onLogout, icon: const Icon(Icons.logout))],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text('Welcome, ${widget.user['fullName']}', style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 16),
-            Card(
-              child: ListTile(
-                leading: Icon(online ? Icons.wifi : Icons.wifi_off),
-                title: Text(online ? 'Online' : 'Offline'),
-                trailing: Switch(value: online, onChanged: busy ? null : (_) => _status()),
-              ),
-            ),
-            Card(
-              child: ListTile(
-                title: Text(route?['routeName'] ?? 'No assigned route'),
-                subtitle: Text(bus?['plateNumber'] ?? 'No assigned bus'),
-                leading: const Icon(Icons.directions_bus),
-              ),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: Card(
-                    child: ListTile(
-                      title: Text('${summary?['totalTrips'] ?? 0}'),
-                      subtitle: const Text('Trips'),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Card(
-                    child: ListTile(
-                      title: Text('${summary?['totalRevenue'] ?? 0} ETB'),
-                      subtitle: const Text('Revenue'),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Card(
-              color: colorScheme.primaryContainer,
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  children: [
-                    Icon(_nfcIcon, size: 56, color: colorScheme.onPrimaryContainer),
-                    const SizedBox(height: 8),
-                    Text(
-                      _nfcLabel,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            color: colorScheme.onPrimaryContainer,
-                          ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Tap a passenger card or phone to charge the fare for this bus.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: colorScheme.onPrimaryContainer),
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
-                      onPressed: _openReader,
-                      icon: const Icon(Icons.nfc),
-                      label: const Text('Start card reader'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class VerifyPage extends StatefulWidget {
-  final String token;
-
-  const VerifyPage({super.key, required this.token});
-
-  @override
-  State<VerifyPage> createState() => _VerifyPageState();
-}
-
-class _VerifyPageState extends State<VerifyPage>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  static final _selectAid = Uint8List.fromList(const [
-    0x00, 0xA4, 0x04, 0x00, 0x08,
-    0xF0, 0x44, 0x49, 0x44, 0x41, 0x50, 0x41, 0x59,
-    0x00,
-  ]);
-
-  late final AnimationController _pulse;
   final _externalController = TextEditingController();
   final _externalFocus = FocusNode();
+  final List<Map<String, dynamic>> _sessionTrips = [];
 
-  NfcAvailability? _availability;
   bool _checking = true;
   bool _sessionActive = false;
   bool _processing = false;
@@ -437,7 +406,7 @@ class _VerifyPageState extends State<VerifyPage>
   bool _disabledDialogOpen = false;
   Map<String, dynamic>? _result;
   bool _resultValid = false;
-  String? _message;
+  String? _readerMessage;
   Timer? _timeout;
   Timer? _restartTimer;
 
@@ -445,8 +414,8 @@ class _VerifyPageState extends State<VerifyPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _pulse = AnimationController(vsync: this, duration: const Duration(seconds: 2))..repeat();
-    _checkAvailability();
+    _load();
+    _checkNfc();
   }
 
   @override
@@ -454,7 +423,6 @@ class _VerifyPageState extends State<VerifyPage>
     WidgetsBinding.instance.removeObserver(this);
     _timeout?.cancel();
     _restartTimer?.cancel();
-    _pulse.dispose();
     _externalController.dispose();
     _externalFocus.dispose();
     unawaited(stopNfcSession());
@@ -466,25 +434,51 @@ class _VerifyPageState extends State<VerifyPage>
     if (state == AppLifecycleState.paused) {
       unawaited(_stopSession());
     } else if (state == AppLifecycleState.resumed && _result == null) {
-      _checkAvailability();
+      _checkNfc();
     }
   }
 
-  Future<void> _checkAvailability() async {
+  Future<void> _load() async {
+    try {
+      final a = await Api.request(
+        'GET',
+        '/api/driver/assigned-route',
+        token: widget.token,
+      );
+      final s = await Api.request(
+        'GET',
+        '/api/driver/trip-summary',
+        token: widget.token,
+      );
+      if (!mounted) return;
+      setState(() {
+        assignment = a['data'] as Map<String, dynamic>?;
+        summary = s['data'] as Map<String, dynamic>?;
+        online = assignment?['isOnline'] == true;
+      });
+    } catch (e) {
+      _showMessage(e);
+    }
+  }
+
+  Future<void> _checkNfc() async {
     if (!mounted) return;
     setState(() => _checking = true);
     final availability = await checkNfcAvailability();
     if (!mounted) return;
 
     setState(() {
-      _availability = availability;
+      nfcAvailability = availability;
       _checking = false;
       if (availability == NfcAvailability.unsupported) {
         _externalMode = true;
       }
     });
 
-    if (availability == NfcAvailability.enabled && !_externalMode && _result == null) {
+    if (availability == NfcAvailability.enabled &&
+        !_externalMode &&
+        _result == null &&
+        _tab == 0) {
       await _startReader();
     } else if (availability == NfcAvailability.disabled) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -500,7 +494,9 @@ class _VerifyPageState extends State<VerifyPage>
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('NFC is turned off'),
-        content: const Text('Turn on NFC to read passenger cards and phones, or use an external reader.'),
+        content: const Text(
+          'Turn on NFC to read passenger cards and phones, or use an external reader.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, 'external'),
@@ -531,16 +527,17 @@ class _VerifyPageState extends State<VerifyPage>
   }
 
   Future<void> _startReader() async {
-    if (_availability != NfcAvailability.enabled ||
+    if (nfcAvailability != NfcAvailability.enabled ||
         _sessionActive ||
         _processing ||
         _result != null ||
-        _externalMode) {
+        _externalMode ||
+        _tab != 0) {
       return;
     }
 
     setState(() {
-      _message = null;
+      _readerMessage = null;
       _sessionActive = true;
     });
 
@@ -549,7 +546,10 @@ class _VerifyPageState extends State<VerifyPage>
       if (!mounted || !_sessionActive) return;
       await _stopSession();
       if (!mounted) return;
-      setState(() => _message = 'No tap detected. Ask the passenger to try again.');
+      setState(
+        () =>
+            _readerMessage = 'No tap detected. Ask the passenger to try again.',
+      );
     });
 
     try {
@@ -562,7 +562,10 @@ class _VerifyPageState extends State<VerifyPage>
     } catch (e) {
       await _stopSession();
       if (!mounted) return;
-      setState(() => _message = 'Could not start the NFC reader. Check that NFC is on and try again.');
+      setState(
+        () => _readerMessage =
+            'Could not start the NFC reader. Check that NFC is on and try again.',
+      );
     }
   }
 
@@ -571,7 +574,7 @@ class _VerifyPageState extends State<VerifyPage>
 
     setState(() {
       _processing = true;
-      _message = null;
+      _readerMessage = null;
     });
     await _stopSession();
 
@@ -595,7 +598,7 @@ class _VerifyPageState extends State<VerifyPage>
         if (!mounted) return;
         setState(() {
           _processing = false;
-          _message = 'Could not read this card. Try again.';
+          _readerMessage = 'Could not read this card. Try again.';
         });
         _scheduleRestart();
         return;
@@ -606,7 +609,7 @@ class _VerifyPageState extends State<VerifyPage>
       if (!mounted) return;
       setState(() {
         _processing = false;
-        _message = 'Could not read this card. Try again.';
+        _readerMessage = 'Could not read this card. Try again.';
       });
       _scheduleRestart();
     }
@@ -626,7 +629,7 @@ class _VerifyPageState extends State<VerifyPage>
   Future<void> _submit(Map<String, dynamic> body) async {
     setState(() {
       _processing = true;
-      _message = null;
+      _readerMessage = null;
     });
 
     try {
@@ -639,6 +642,18 @@ class _VerifyPageState extends State<VerifyPage>
       final valid = result['valid'] == true;
       await _feedback(valid);
       if (!mounted) return;
+
+      if (valid) {
+        final route = assignment?['assignedBusId']?['assignedRouteId'];
+        _sessionTrips.insert(0, {
+          'passengerName': result['passengerName'],
+          'fareAmount': result['fareAmount'],
+          'createdAt': DateTime.now().toIso8601String(),
+          'routeName': route?['routeName'],
+          'paymentMethod': body.containsKey('token') ? 'phone' : 'card',
+        });
+        unawaited(_load());
+      }
 
       setState(() {
         _processing = false;
@@ -654,7 +669,9 @@ class _VerifyPageState extends State<VerifyPage>
         _processing = false;
         _result = {
           'valid': false,
-          'reason': e is ApiException ? e.message : 'Could not reach the server. Try again.',
+          'reason': e is ApiException
+              ? e.message
+              : 'Could not reach the server. Try again.',
         };
         _resultValid = false;
       });
@@ -683,7 +700,7 @@ class _VerifyPageState extends State<VerifyPage>
       setState(() {
         _result = null;
         _resultValid = false;
-        _message = null;
+        _readerMessage = null;
         _processing = false;
       });
       if (_externalMode) {
@@ -706,7 +723,7 @@ class _VerifyPageState extends State<VerifyPage>
     setState(() {
       _externalMode = value;
       _result = null;
-      _message = null;
+      _readerMessage = null;
     });
 
     if (value) {
@@ -725,269 +742,717 @@ class _VerifyPageState extends State<VerifyPage>
     await stopNfcSession();
   }
 
-  void _showMessage(Object e) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+  Future<void> _status() async {
+    setState(() => busy = true);
+    try {
+      await Api.request(
+        'POST',
+        online ? '/api/driver/go-offline' : '/api/driver/go-online',
+        token: widget.token,
+      );
+      setState(() => online = !online);
+    } catch (e) {
+      _showMessage(e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
-  String _money(dynamic value) => value is num ? value.toStringAsFixed(2) : '--';
+  void _selectTab(int index) {
+    if (index == _tab) return;
+    setState(() => _tab = index);
+    if (index == 0) {
+      _checkNfc();
+    } else {
+      unawaited(_stopSession());
+    }
+  }
+
+  void _showMessage(Object e) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(e.toString())));
+  }
+
+  String get _routeName {
+    final route = assignment?['assignedBusId']?['assignedRouteId'];
+    return route?['routeName']?.toString() ?? 'No route assigned';
+  }
+
+  String get _plateNumber {
+    return assignment?['assignedBusId']?['plateNumber']?.toString() ?? 'No bus';
+  }
+
+  List<double> get _sparkline {
+    final recent = (summary?['recentTrips'] as List?) ?? const [];
+    final values = recent
+        .map(
+          (trip) => trip['fareAmount'] is num
+              ? (trip['fareAmount'] as num).toDouble()
+              : 0.0,
+        )
+        .toList()
+        .reversed
+        .toList();
+    if (values.isEmpty) return const [0, 0];
+    if (values.length == 1) return [values.first, values.first];
+    return values;
+  }
+
+  String get _readerHeadline {
+    if (_checking) return 'Checking reader...';
+    if (nfcAvailability == NfcAvailability.unsupported) {
+      return 'External reader ready';
+    }
+    if (nfcAvailability == NfcAvailability.disabled) return 'NFC is turned off';
+    if (_externalMode) return 'External reader';
+    if (_processing) return 'Reading...';
+    if (!online) return "You're offline";
+    if (!_sessionActive) return 'Reader paused';
+    return 'Ready. Tap card or phone';
+  }
+
+  String get _readerSubtitle {
+    if (_checking) return 'Checking this phone for NFC support.';
+    if (nfcAvailability == NfcAvailability.unsupported) {
+      return 'Use a USB or OTG keyboard-wedge reader.';
+    }
+    if (nfcAvailability == NfcAvailability.disabled) {
+      return 'Turn on NFC in settings to read cards and phones.';
+    }
+    if (_externalMode) return 'Scan the card or type its ID, then press Enter.';
+    if (_processing) return 'Reading the passenger pass.';
+    if (!online) return 'Slide to go online to start accepting fares.';
+    if (!_sessionActive) {
+      return 'The reader is paused. Tap retry to start again.';
+    }
+    return 'Hold the passenger card or phone near the back of this phone.';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    if (_result != null) {
-      return Scaffold(
-        backgroundColor: _resultValid ? Colors.green.shade700 : Colors.red.shade700,
-        body: SafeArea(
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    _resultValid ? Icons.check_circle : Icons.cancel,
-                    size: 120,
-                    color: Colors.white,
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    _resultValid ? 'Fare paid' : 'Payment declined',
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                        ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (_resultValid) ...[
-                    Text(
-                      _result?['passengerName']?.toString() ?? 'Passenger',
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: Colors.white),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Fare  ${_money(_result?['fareAmount'])} ETB',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(color: Colors.white),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Remaining  ${_money(_result?['remainingBalance'])} ETB',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white),
-                    ),
-                  ] else
-                    Text(
-                      _result?['reason']?.toString() ?? 'Payment was not accepted.',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(color: Colors.white),
-                    ),
-                  const SizedBox(height: 24),
-                  const Text(
-                    'Reader restarts automatically...',
-                    style: TextStyle(color: Colors.white70),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
+    if (_result != null) return _resultOverlay();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Verify fare')),
+      backgroundColor: DidaColors.background,
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
+        bottom: false,
+        child: IndexedStack(
+          index: _tab,
           children: [
-            if (_checking)
-              const Padding(
-                padding: EdgeInsets.only(top: 80),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (_availability == NfcAvailability.unsupported) ...[
-              _infoBanner(
-                colorScheme,
-                'NFC is not available on this phone. Use an external USB or OTG reader to verify cards.',
-              ),
-              const SizedBox(height: 20),
-            ] else if (_availability == NfcAvailability.disabled) ...[
-              _infoBanner(colorScheme, 'NFC is turned off. Turn it on to read passenger cards and phones.'),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  try {
-                    await openNfcSettings();
-                  } catch (e) {
-                    _showMessage(e);
-                  }
-                },
-                icon: const Icon(Icons.settings),
-                label: const Text('Open NFC settings'),
-              ),
-              const SizedBox(height: 20),
-            ] else if (!_externalMode) ...[
-              Center(
-                child: AnimatedBuilder(
-                  animation: _pulse,
-                  builder: (context, child) => SizedBox(
-                    width: 250,
-                    height: 250,
-                    child: Stack(
-                      alignment: Alignment.center,
+            _homeView(),
+            _HistoryView(
+              recentTrips: (summary?['recentTrips'] as List?) ?? const [],
+              sessionTrips: _sessionTrips,
+              onRefresh: _load,
+            ),
+            _profileView(),
+          ],
+        ),
+      ),
+      bottomNavigationBar: DidaBottomNav(
+        items: const [
+          DidaNavItem(icon: DidaIcons.home, label: 'Home'),
+          DidaNavItem(icon: DidaIcons.trips, label: 'History'),
+          DidaNavItem(icon: DidaIcons.profile, label: 'Profile'),
+        ],
+        selectedIndex: _tab,
+        onSelected: _selectTab,
+      ),
+    );
+  }
+
+  Widget _homeView() {
+    final tripsToday = summary?['totalTrips'] ?? 0;
+    final revenue = summary?['totalRevenue'] ?? 0;
+    final ringColor = online ? DidaColors.accent : DidaColors.textSecondary;
+    final ringActive =
+        online &&
+        _sessionActive &&
+        nfcAvailability == NfcAvailability.enabled &&
+        !_externalMode;
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      color: DidaColors.accent,
+      backgroundColor: DidaColors.surface,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: 20),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 16, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    height: 38,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: DidaColors.surface2,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: DidaColors.border),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        for (var ring = 0; ring < 3; ring++)
-                          Transform.scale(
-                            scale: 0.7 + ((_pulse.value + ring / 3) % 1) * 0.5,
-                            child: Container(
-                              width: 230,
-                              height: 230,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: colorScheme.primary.withValues(
-                                    alpha: 1 - ((_pulse.value + ring / 3) % 1),
-                                  ),
-                                  width: 2,
+                        const Icon(
+                          DidaIcons.bus,
+                          size: 16,
+                          color: DidaColors.textSecondary,
+                        ),
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text(
+                            '$_routeName · $_plateNumber',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  color: DidaColors.textPrimary,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                              ),
-                            ),
                           ),
-                        Container(
-                          width: 112,
-                          height: 112,
-                          decoration: BoxDecoration(
-                            color: colorScheme.primaryContainer,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(Icons.nfc, size: 58, color: colorScheme.onPrimaryContainer),
                         ),
                       ],
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _processing ? 'Reading...' : 'Waiting for tap...',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Hold the passenger\'s card or phone near the back of this phone.',
-                textAlign: TextAlign.center,
-              ),
-              if (_message != null) ...[
-                const SizedBox(height: 16),
-                _errorBanner(colorScheme, _message!),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: _processing ? null : _startReader,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Try again'),
+                const SizedBox(width: 8),
+                CircleIconButton(
+                  icon: DidaIcons.bell,
+                  onTap: () => _showMessage('Notifications are coming soon'),
+                  tooltip: 'Notifications',
                 ),
-              ],
-              const SizedBox(height: 20),
-            ],
-            if (_availability != NfcAvailability.unsupported) ...[
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Use external reader'),
-                subtitle: const Text('USB or OTG keyboard-wedge scanner'),
-                value: _externalMode,
-                onChanged: _checking ? null : _toggleExternal,
-              ),
-              if (_externalMode) ...[
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _externalController,
-                  focusNode: _externalFocus,
-                  autofocus: true,
-                  textInputAction: TextInputAction.done,
-                  textCapitalization: TextCapitalization.characters,
-                  onSubmitted: (_) => _submitExternal(),
-                  decoration: const InputDecoration(
-                    labelText: 'Card ID',
-                    hintText: 'Scan the card or type its ID, then press Enter',
-                    border: OutlineInputBorder(),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: () => _selectTab(2),
+                  child: AppAvatar(
+                    name: widget.user['fullName']?.toString() ?? 'Driver',
+                    size: 44,
                   ),
                 ),
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  onPressed: _processing ? null : _submitExternal,
-                  icon: const Icon(Icons.check),
-                  label: const Text('Verify card'),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'The field stays focused so a keyboard-wedge reader can submit card IDs without tapping.',
-                  textAlign: TextAlign.center,
-                ),
               ],
-            ] else if (_availability == NfcAvailability.unsupported) ...[
-              const SizedBox(height: 8),
-              TextField(
-                controller: _externalController,
-                focusNode: _externalFocus,
-                autofocus: true,
-                textInputAction: TextInputAction.done,
-                textCapitalization: TextCapitalization.characters,
-                onSubmitted: (_) => _submitExternal(),
-                decoration: const InputDecoration(
-                  labelText: 'Card ID',
-                  hintText: 'Scan the card or type its ID, then press Enter',
-                  border: OutlineInputBorder(),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              children: [
+                const SizedBox(height: 8),
+                SlideToGoOnline(
+                  value: online,
+                  busy: busy,
+                  onChanged: (_) => _status(),
                 ),
-              ),
-              const SizedBox(height: 8),
-              FilledButton.icon(
-                onPressed: _processing ? null : _submitExternal,
-                icon: const Icon(Icons.check),
-                label: const Text('Verify card'),
-              ),
-            ],
-          ],
+                const SizedBox(height: 14),
+                Center(
+                  child: NfcPulseRing(
+                    icon: DidaIcons.nfc,
+                    size: 286,
+                    active: ringActive,
+                    color: ringColor,
+                    iconSize: 58,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _readerHeadline,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    color: online
+                        ? DidaColors.textPrimary
+                        : DidaColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  _readerSubtitle,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (_readerMessage != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(13),
+                    decoration: BoxDecoration(
+                      color: DidaColors.error.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: DidaColors.error.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          DidaIcons.warning,
+                          size: 19,
+                          color: DidaColors.error,
+                        ),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: Text(
+                            _readerMessage!,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: DidaColors.error),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (nfcAvailability == NfcAvailability.enabled)
+                    TextButton(
+                      onPressed: _processing ? null : _startReader,
+                      child: const Text('Try again'),
+                    ),
+                ],
+                if (nfcAvailability == NfcAvailability.disabled) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      try {
+                        await openNfcSettings();
+                      } catch (e) {
+                        _showMessage(e);
+                      }
+                    },
+                    icon: const Icon(DidaIcons.gear),
+                    label: const Text('Open NFC settings'),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: StatCard(
+                        label: 'Trips today',
+                        value: '$tripsToday',
+                        data: _sparkline,
+                        icon: DidaIcons.bus,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: StatCard(
+                        label: 'Revenue (ETB)',
+                        value: moneyText(revenue),
+                        data: _sparkline,
+                        icon: DidaIcons.coins,
+                      ),
+                    ),
+                  ],
+                ),
+                if (nfcAvailability != NfcAvailability.unsupported)
+                  TextButton.icon(
+                    onPressed: _checking
+                        ? null
+                        : () => _toggleExternal(!_externalMode),
+                    icon: Icon(
+                      _externalMode ? DidaIcons.close : DidaIcons.scan,
+                      size: 17,
+                    ),
+                    label: Text(
+                      _externalMode
+                          ? 'Hide external reader'
+                          : 'Use external reader',
+                    ),
+                  ),
+                if (_externalMode) ...[
+                  const SizedBox(height: 6),
+                  AppCard(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          controller: _externalController,
+                          focusNode: _externalFocus,
+                          autofocus: true,
+                          textInputAction: TextInputAction.done,
+                          textCapitalization: TextCapitalization.characters,
+                          onSubmitted: (_) => _submitExternal(),
+                          decoration: const InputDecoration(
+                            labelText: 'Card ID',
+                            hintText:
+                                'Scan the card or type its ID, then press Enter',
+                            prefixIcon: Icon(DidaIcons.identification),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        PrimaryButton(
+                          label: 'Verify card',
+                          icon: DidaIcons.check,
+                          loading: _processing,
+                          onPressed: _submitExternal,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'The field stays focused so a keyboard-wedge reader can submit card IDs without tapping.',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _resultOverlay() {
+    final valid = _resultValid;
+    final background = valid ? DidaColors.accent : DidaColors.error;
+    final foreground = valid ? DidaColors.onAccent : Colors.white;
+
+    return Scaffold(
+      backgroundColor: background,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(28),
+            child:
+                Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 144,
+                          height: 144,
+                          decoration: BoxDecoration(
+                            color: foreground.withValues(alpha: 0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            valid ? DidaIcons.check : DidaIcons.close,
+                            size: 88,
+                            color: foreground,
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        Text(
+                          valid ? 'Fare paid' : 'Payment declined',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.headlineMedium
+                              ?.copyWith(
+                                color: foreground,
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                        const SizedBox(height: 14),
+                        if (valid) ...[
+                          Text(
+                            _result?['passengerName']?.toString() ??
+                                'Passenger',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.headlineSmall
+                                ?.copyWith(color: foreground),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '-${moneyText(_result?['fareAmount'])} ETB',
+                            style: Theme.of(context).textTheme.displayMedium
+                                ?.copyWith(color: foreground, fontSize: 42),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Remaining ${moneyText(_result?['remainingBalance'])} ETB',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: foreground.withValues(alpha: 0.68),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ] else
+                          Text(
+                            _result?['reason']?.toString() ??
+                                'Payment was not accepted.',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.headlineSmall
+                                ?.copyWith(
+                                  color: foreground,
+                                  fontSize: 26,
+                                  height: 1.25,
+                                ),
+                          ),
+                        const SizedBox(height: 28),
+                        Text(
+                          'Reader restarts automatically...',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: foreground.withValues(alpha: 0.62),
+                              ),
+                        ),
+                      ],
+                    )
+                    .animate()
+                    .fadeIn(duration: 200.ms)
+                    .scale(
+                      begin: const Offset(0.94, 0.94),
+                      duration: 220.ms,
+                      curve: Curves.easeOutCubic,
+                    ),
+          ),
         ),
       ),
     );
   }
 
-  Widget _infoBanner(ColorScheme colorScheme, String message) => Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: colorScheme.secondaryContainer,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.info_outline, color: colorScheme.onSecondaryContainer),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(message, style: TextStyle(color: colorScheme.onSecondaryContainer)),
-            ),
-          ],
-        ),
-      );
+  Widget _profileView() {
+    final name = widget.user['fullName']?.toString() ?? 'Driver';
+    final email = widget.user['email']?.toString() ?? '';
+    final phone = widget.user['phone']?.toString() ?? '';
 
-  Widget _errorBanner(ColorScheme colorScheme, String message) => Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: colorScheme.errorContainer,
-          borderRadius: BorderRadius.circular(12),
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 22),
+      children: [
+        const AppTopBar(title: 'Profile', subtitle: 'Driver account'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Column(
+            children: [
+              AppCard(
+                padding: const EdgeInsets.all(20),
+                child: Row(
+                  children: [
+                    AppAvatar(name: name),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name,
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            phone.isNotEmpty ? phone : email,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PillBadge(label: 'DRIVER'),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              AppCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    ProfileRow(
+                      icon: DidaIcons.bus,
+                      label: 'Assigned route',
+                      trailing: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 150),
+                        child: Text(
+                          _routeName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                      ),
+                      onTap: () => _selectTab(0),
+                    ),
+                    const Divider(),
+                    ProfileRow(
+                      icon: DidaIcons.bell,
+                      label: 'Notifications',
+                      onTap: () =>
+                          _showMessage('Notifications are coming soon'),
+                    ),
+                    const Divider(),
+                    ProfileRow(
+                      icon: DidaIcons.question,
+                      label: 'Help',
+                      onTap: () => _showMessage('Help is coming soon'),
+                    ),
+                    const Divider(),
+                    ProfileRow(
+                      icon: DidaIcons.signOut,
+                      label: 'Log out',
+                      danger: true,
+                      trailing: const SizedBox.shrink(),
+                      onTap: widget.onLogout,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                'DiDa Driver · 1.0.0',
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ],
+          ),
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.error_outline, color: colorScheme.onErrorContainer),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(message, style: TextStyle(color: colorScheme.onErrorContainer)),
+      ],
+    );
+  }
+}
+
+class _HistoryView extends StatefulWidget {
+  const _HistoryView({
+    required this.recentTrips,
+    required this.sessionTrips,
+    required this.onRefresh,
+  });
+
+  final List<dynamic> recentTrips;
+  final List<Map<String, dynamic>> sessionTrips;
+  final Future<void> Function() onRefresh;
+
+  @override
+  State<_HistoryView> createState() => _HistoryViewState();
+}
+
+class _HistoryViewState extends State<_HistoryView> {
+  int _range = 0;
+
+  static const _labels = ['Daily', 'Weekly'];
+
+  List<Map<String, dynamic>> get _combined {
+    final combined = <Map<String, dynamic>>[...widget.sessionTrips];
+
+    for (final trip in widget.recentTrips) {
+      if (trip is! Map) continue;
+      final map = Map<String, dynamic>.from(trip);
+      final date = parseTripDate(map['createdAt']);
+      final duplicate = widget.sessionTrips.any((local) {
+        final localDate = parseTripDate(local['createdAt']);
+        if (localDate == null || date == null) return false;
+        final sameMinute =
+            localDate.year == date.year &&
+            localDate.month == date.month &&
+            localDate.day == date.day &&
+            localDate.hour == date.hour &&
+            localDate.minute == date.minute;
+        return sameMinute &&
+            moneyText(local['fareAmount']) == moneyText(map['fareAmount']);
+      });
+      if (!duplicate) combined.add(map);
+    }
+
+    combined.sort((a, b) {
+      final aDate = parseTripDate(a['createdAt']);
+      final bDate = parseTripDate(b['createdAt']);
+      return (bDate ?? DateTime(2000)).compareTo(aDate ?? DateTime(2000));
+    });
+    return combined;
+  }
+
+  List<Map<String, dynamic>> get _filtered {
+    final now = DateTime.now();
+    final cutoff = _range == 0
+        ? DateTime(now.year, now.month, now.day)
+        : now.subtract(const Duration(days: 7));
+    return _combined.where((trip) {
+      final date = parseTripDate(trip['createdAt']);
+      return date != null && !date.isBefore(cutoff);
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final trips = _filtered;
+    final total = trips.fold<double>(0, (sum, trip) {
+      final value = trip['fareAmount'];
+      return sum + (value is num ? value.toDouble() : 0);
+    });
+
+    return RefreshIndicator(
+      onRefresh: widget.onRefresh,
+      color: DidaColors.accent,
+      backgroundColor: DidaColors.surface,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: 22),
+        children: [
+          AppTopBar(
+            title: 'History',
+            subtitle: 'Fares collected',
+            trailing: CircleIconButton(
+              icon: DidaIcons.refresh,
+              onTap: widget.onRefresh,
+              tooltip: 'Refresh',
             ),
-          ],
-        ),
-      );
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SegmentedTabs(
+                  labels: _labels,
+                  selectedIndex: _range,
+                  onChanged: (value) => setState(() => _range = value),
+                ),
+                const SizedBox(height: 14),
+                AppCard(
+                  padding: const EdgeInsets.all(18),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Collected',
+                              style: Theme.of(context).textTheme.labelMedium,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${moneyText(total)} ETB',
+                              style: Theme.of(
+                                context,
+                              ).textTheme.displaySmall?.copyWith(fontSize: 32),
+                            ),
+                          ],
+                        ),
+                      ),
+                      PillBadge(label: '${trips.length} trips'),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                SectionHeader(title: 'Payments'),
+                if (trips.isEmpty)
+                  EmptyState(
+                    icon: DidaIcons.receipt,
+                    title: 'No payments yet',
+                    message:
+                        'Completed taps will appear here with the passenger name.',
+                  )
+                else
+                  ...trips.map((trip) {
+                    final name = firstNameText(trip['passengerName']);
+                    final route =
+                        trip['routeName']?.toString() ??
+                        trip['routeId']?['routeName']?.toString() ??
+                        'Trip';
+                    return TripTile(
+                      title: name,
+                      subtitle: '$route · ${tripTimeText(trip['createdAt'])}',
+                      amount: '${moneyText(trip['fareAmount'])} ETB',
+                      icon: trip['paymentMethod'] == 'phone'
+                          ? DidaIcons.nfc
+                          : DidaIcons.bus,
+                      amountColor: DidaColors.textPrimary,
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

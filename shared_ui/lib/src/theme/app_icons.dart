@@ -1,0 +1,62 @@
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+
+/// Outline icons used across both apps.
+class DidaIcons {
+  const DidaIcons._();
+
+  static const home = PhosphorIconsRegular.house;
+  static const trips = PhosphorIconsRegular.clockCounterClockwise;
+  static const cards = PhosphorIconsRegular.creditCard;
+  static const profile = PhosphorIconsRegular.user;
+  static const plus = PhosphorIconsRegular.plus;
+  static const bell = PhosphorIconsRegular.bell;
+  static const arrowLeft = PhosphorIconsRegular.arrowLeft;
+  static const arrowRight = PhosphorIconsRegular.arrowRight;
+  static const arrowUpRight = PhosphorIconsRegular.arrowUpRight;
+  static const arrowDownLeft = PhosphorIconsRegular.arrowDownLeft;
+  static const caretDown = PhosphorIconsRegular.caretDown;
+  static const caretUp = PhosphorIconsRegular.caretUp;
+  static const caretRight = PhosphorIconsRegular.caretRight;
+  static const nfc = PhosphorIconsRegular.contactlessPayment;
+  static const wallet = PhosphorIconsRegular.wallet;
+  static const card = PhosphorIconsRegular.cardholder;
+  static const trash = PhosphorIconsRegular.trash;
+  static const check = PhosphorIconsRegular.check;
+  static const checkCircle = PhosphorIconsRegular.checkCircle;
+  static const close = PhosphorIconsRegular.x;
+  static const closeCircle = PhosphorIconsRegular.xCircle;
+  static const warning = PhosphorIconsRegular.warningCircle;
+  static const info = PhosphorIconsRegular.info;
+  static const backspace = PhosphorIconsRegular.backspace;
+  static const coins = PhosphorIconsRegular.coins;
+  static const bus = PhosphorIconsRegular.bus;
+  static const mapPin = PhosphorIconsRegular.mapPin;
+  static const clock = PhosphorIconsRegular.clock;
+  static const receipt = PhosphorIconsRegular.receipt;
+  static const chartLine = PhosphorIconsRegular.chartLine;
+  static const trendUp = PhosphorIconsRegular.trendUp;
+  static const mobile = PhosphorIconsRegular.deviceMobile;
+  static const scan = PhosphorIconsRegular.scan;
+  static const signOut = PhosphorIconsRegular.signOut;
+  static const gear = PhosphorIconsRegular.gear;
+  static const question = PhosphorIconsRegular.question;
+  static const translate = PhosphorIconsRegular.translate;
+  static const user = PhosphorIconsRegular.user;
+  static const userCircle = PhosphorIconsRegular.userCircle;
+  static const wifiHigh = PhosphorIconsRegular.wifiHigh;
+  static const wifiSlash = PhosphorIconsRegular.wifiSlash;
+  static const power = PhosphorIconsRegular.power;
+  static const refresh = PhosphorIconsRegular.arrowsClockwise;
+  static const timer = PhosphorIconsRegular.timer;
+  static const shield = PhosphorIconsRegular.shieldCheck;
+  static const fingerprint = PhosphorIconsRegular.fingerprint;
+  static const money = PhosphorIconsRegular.money;
+  static const list = PhosphorIconsRegular.list;
+  static const calendar = PhosphorIconsRegular.calendar;
+  static const dots = PhosphorIconsRegular.dotsThree;
+  static const sparkle = PhosphorIconsRegular.sparkle;
+  static const identification = PhosphorIconsRegular.identificationCard;
+  static const mail = PhosphorIconsRegular.envelopeSimple;
+  static const lock = PhosphorIconsRegular.lock;
+  static const phone = PhosphorIconsRegular.phone;
+}
