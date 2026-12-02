@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'app_colors.dart';
 
 /// Single source of truth for the DiDa dark theme.
 class DidaTheme {
   const DidaTheme._();
+
+  static const String fontFamily = 'PlusJakartaSans';
 
   static ThemeData get dark {
     final base = ThemeData(
@@ -15,7 +16,7 @@ class DidaTheme {
       canvasColor: DidaColors.background,
     );
 
-    final textTheme = GoogleFonts.plusJakartaSansTextTheme(base.textTheme)
+    final textTheme = base.textTheme
         .apply(
           bodyColor: DidaColors.textPrimary,
           displayColor: DidaColors.textPrimary,
@@ -114,7 +115,7 @@ class DidaTheme {
             color: DidaColors.textSecondary,
           ),
         )
-        .apply(fontFamily: 'PlusJakartaSans');
+        .apply(fontFamily: fontFamily);
 
     final scheme =
         const ColorScheme.dark(
@@ -168,7 +169,10 @@ class DidaTheme {
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
           elevation: 0,
           shape: const StadiumBorder(),
-          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          textStyle: textTheme.labelLarge?.copyWith(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -179,28 +183,34 @@ class DidaTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          textStyle: textTheme.labelLarge?.copyWith(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: DidaColors.accent,
           minimumSize: const Size(48, 48),
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          textStyle: textTheme.labelLarge?.copyWith(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: DidaColors.surface2,
-        hintStyle: const TextStyle(
+        hintStyle: textTheme.bodyMedium?.copyWith(
           color: DidaColors.textSecondary,
           fontSize: 14,
         ),
-        labelStyle: const TextStyle(
+        labelStyle: textTheme.bodySmall?.copyWith(
           color: DidaColors.textSecondary,
           fontSize: 13,
         ),
-        floatingLabelStyle: const TextStyle(
+        floatingLabelStyle: textTheme.bodySmall?.copyWith(
           color: DidaColors.accent,
           fontSize: 13,
         ),
