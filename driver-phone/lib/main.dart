@@ -10,6 +10,8 @@ import 'package:nfc_manager/nfc_manager.dart';
 import 'package:nfc_manager/nfc_manager_android.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'driver_services.dart';
+
 const apiBaseUrl = String.fromEnvironment(
   'API_URL',
   defaultValue: 'http://10.0.2.2:5000',
@@ -178,6 +180,13 @@ class _DriverHomeState extends State<DriverHome> {
   Map<String, dynamic>? user;
   bool loading = true;
 
+  bool _biometricEnabled = false;
+  bool _biometricAvailable = false;
+  bool _biometricLocked = false;
+  bool _authenticating = false;
+  bool _biometricFailed = false;
+  bool _showPasswordLogin = false;
+
   @override
   void initState() {
     super.initState();
@@ -186,13 +195,40 @@ class _DriverHomeState extends State<DriverHome> {
 
   Future<void> _restore() async {
     final prefs = await SharedPreferences.getInstance();
+    final savedToken = prefs.getString(DriverPrefs.token);
+    final savedUser = prefs.getString(DriverPrefs.user);
+    final biometricSaved = prefs.getBool(DriverPrefs.biometricLogin) ?? false;
+    final available = await BiometricAuth.isAvailable();
+
+    Map<String, dynamic>? savedUserMap;
+    if (savedUser != null) {
+      try {
+        savedUserMap = jsonDecode(savedUser) as Map<String, dynamic>;
+      } catch (_) {
+        savedUserMap = null;
+      }
+    }
+
+    final hasSession = savedToken != null && savedUserMap != null;
+    if (!hasSession && savedToken != null) {
+      await prefs.remove(DriverPrefs.token);
+    }
+
+    if (!mounted) return;
     setState(() {
-      token = prefs.getString('token');
-      user = prefs.getString('user') == null
-          ? null
-          : jsonDecode(prefs.getString('user')!);
+      token = hasSession ? savedToken : null;
+      user = savedUserMap;
+      _biometricAvailable = available;
+      _biometricEnabled = biometricSaved;
+      _biometricLocked = hasSession && biometricSaved;
       loading = false;
     });
+
+    if (_biometricLocked) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _unlockWithBiometrics();
+      });
+    }
   }
 
   Future<void> _login(String email, String password) async {
@@ -202,21 +238,128 @@ class _DriverHomeState extends State<DriverHome> {
       body: {'email': email, 'password': password},
     );
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('token', result['data']['token']);
-    await prefs.setString('user', jsonEncode(result['data']['user']));
+    await prefs.setString(DriverPrefs.token, result['data']['token']);
+    await prefs.setString(DriverPrefs.user, jsonEncode(result['data']['user']));
+    if (!mounted) return;
     setState(() {
       token = result['data']['token'];
       user = result['data']['user'];
+      _biometricLocked = false;
+      _showPasswordLogin = false;
+      _biometricFailed = false;
+    });
+    unawaited(_offerBiometricLogin());
+  }
+
+  Future<void> _offerBiometricLogin() async {
+    if (_biometricEnabled) return;
+    if (!await BiometricAuth.isAvailable()) return;
+    if (await DriverSession.biometricPrompted()) return;
+    if (!mounted) return;
+
+    final enable = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Use fingerprint to sign in?'),
+        content: const Text(
+          'Next time you open DiDa Driver, you can unlock with your '
+          'fingerprint instead of typing your password.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Enable'),
+          ),
+        ],
+      ),
+    );
+    await DriverSession.markBiometricPrompted();
+    if (enable != true) return;
+
+    final ok = await BiometricAuth.authenticate();
+    if (!ok) return;
+    await DriverSession.setBiometricEnabled(true);
+    if (!mounted) return;
+    setState(() => _biometricEnabled = true);
+  }
+
+  Future<void> _unlockWithBiometrics() async {
+    if (_authenticating || token == null) return;
+    if (!_biometricAvailable) {
+      setState(() => _biometricFailed = true);
+      return;
+    }
+    setState(() {
+      _authenticating = true;
+      _biometricFailed = false;
+    });
+    final ok = await BiometricAuth.authenticate();
+    if (!mounted) return;
+    setState(() {
+      _authenticating = false;
+      if (ok) {
+        _biometricLocked = false;
+        _showPasswordLogin = false;
+      } else {
+        _biometricFailed = true;
+      }
+    });
+  }
+
+  Future<void> _setBiometric(bool enabled) async {
+    if (!enabled) {
+      await DriverSession.setBiometricEnabled(false);
+      if (mounted) setState(() => _biometricEnabled = false);
+      return;
+    }
+    if (!_biometricAvailable) {
+      _showMessage(
+        'Fingerprint is not set up on this phone. Add a fingerprint in '
+        'Android settings first.',
+      );
+      return;
+    }
+    final ok = await BiometricAuth.authenticate();
+    if (!ok) return;
+    await DriverSession.setBiometricEnabled(true);
+    await DriverSession.markBiometricPrompted();
+    if (!mounted) return;
+    setState(() => _biometricEnabled = true);
+  }
+
+  void _usePasswordInstead() {
+    setState(() {
+      _showPasswordLogin = true;
+      _biometricLocked = false;
+      _biometricFailed = false;
     });
   }
 
   Future<void> _logout() async {
+    await DriverBackground.stop();
+    await DriverBackground.setScreenAwake(false);
     final prefs = await SharedPreferences.getInstance();
     await prefs.clear();
+    if (!mounted) return;
     setState(() {
       token = null;
       user = null;
+      _biometricEnabled = false;
+      _biometricLocked = false;
+      _showPasswordLogin = false;
+      _biometricFailed = false;
     });
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -224,16 +367,43 @@ class _DriverHomeState extends State<DriverHome> {
     if (loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    return token == null
-        ? LoginPage(onLogin: _login)
-        : Dashboard(token: token!, user: user!, onLogout: _logout);
+    if (token == null) {
+      return LoginPage(onLogin: _login);
+    }
+    if (_showPasswordLogin) {
+      return LoginPage(
+        onLogin: _login,
+        onBiometricLogin: _biometricEnabled && _biometricAvailable
+            ? _unlockWithBiometrics
+            : null,
+      );
+    }
+    if (_biometricLocked) {
+      return BiometricLockPage(
+        name: user?['fullName']?.toString() ?? 'Driver',
+        busy: _authenticating,
+        failed: _biometricFailed,
+        canUseBiometrics: _biometricAvailable,
+        onUnlock: _unlockWithBiometrics,
+        onUsePassword: _usePasswordInstead,
+        onLogout: _logout,
+      );
+    }
+    return Dashboard(
+      token: token!,
+      user: user!,
+      onLogout: _logout,
+      biometricEnabled: _biometricEnabled,
+      onBiometricChanged: _setBiometric,
+    );
   }
 }
 
 class LoginPage extends StatefulWidget {
   final Future<void> Function(String, String) onLogin;
+  final Future<void> Function()? onBiometricLogin;
 
-  const LoginPage({super.key, required this.onLogin});
+  const LoginPage({super.key, required this.onLogin, this.onBiometricLogin});
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -341,8 +511,134 @@ class _LoginPageState extends State<LoginPage> {
                           loading: busy,
                           onPressed: submit,
                         ),
+                        if (widget.onBiometricLogin != null) ...[
+                          const SizedBox(height: 4),
+                          TextButton.icon(
+                            onPressed: busy ? null : widget.onBiometricLogin,
+                            icon: const Icon(DidaIcons.fingerprint, size: 19),
+                            label: const Text('Sign in with fingerprint'),
+                          ),
+                        ],
                       ],
                     ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class BiometricLockPage extends StatelessWidget {
+  const BiometricLockPage({
+    super.key,
+    required this.name,
+    required this.busy,
+    required this.failed,
+    required this.canUseBiometrics,
+    required this.onUnlock,
+    required this.onUsePassword,
+    required this.onLogout,
+  });
+
+  final String name;
+  final bool busy;
+  final bool failed;
+  final bool canUseBiometrics;
+  final VoidCallback onUnlock;
+  final VoidCallback onUsePassword;
+  final VoidCallback onLogout;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: DidaColors.background,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(28),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 92,
+                    height: 92,
+                    decoration: BoxDecoration(
+                      color: DidaColors.accent.withValues(alpha: 0.14),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: DidaColors.accent.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: const Icon(
+                      DidaIcons.fingerprint,
+                      size: 46,
+                      color: DidaColors.accent,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text(
+                    'Welcome back',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    name,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(
+                      context,
+                    ).textTheme.titleLarge?.copyWith(color: DidaColors.accent),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    canUseBiometrics
+                        ? 'Unlock with your fingerprint to start collecting fares.'
+                        : 'Fingerprint unlock is not available right now. '
+                              'Use your password instead.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  if (failed) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      canUseBiometrics
+                          ? 'Fingerprint was not recognized. Try again.'
+                          : 'Use your password to continue.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.copyWith(color: DidaColors.error),
+                    ),
+                  ],
+                  const SizedBox(height: 28),
+                  PrimaryButton(
+                    label: canUseBiometrics
+                        ? 'Unlock with fingerprint'
+                        : 'Fingerprint unavailable',
+                    icon: DidaIcons.fingerprint,
+                    loading: busy,
+                    onPressed: canUseBiometrics && !busy ? onUnlock : null,
+                  ),
+                  const SizedBox(height: 4),
+                  TextButton(
+                    onPressed: busy ? null : onUsePassword,
+                    child: const Text('Use password instead'),
+                  ),
+                  TextButton(
+                    onPressed: busy ? null : onLogout,
+                    child: const Text('Log out'),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'DiDa keeps running while you are online.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.labelSmall,
                   ),
                 ],
               ),
@@ -358,12 +654,16 @@ class Dashboard extends StatefulWidget {
   final String token;
   final Map<String, dynamic> user;
   final VoidCallback onLogout;
+  final bool biometricEnabled;
+  final Future<void> Function(bool enabled) onBiometricChanged;
 
   const Dashboard({
     super.key,
     required this.token,
     required this.user,
     required this.onLogout,
+    required this.biometricEnabled,
+    required this.onBiometricChanged,
   });
 
   @override
@@ -407,8 +707,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   Map<String, dynamic>? _result;
   bool _resultValid = false;
   String? _readerMessage;
-  Timer? _timeout;
   Timer? _restartTimer;
+  bool _backgroundActive = false;
 
   @override
   void initState() {
@@ -421,20 +721,31 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _timeout?.cancel();
     _restartTimer?.cancel();
     _externalController.dispose();
     _externalFocus.dispose();
     unawaited(stopNfcSession());
+    unawaited(DriverBackground.stop());
+    unawaited(DriverBackground.setScreenAwake(false));
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
-      unawaited(_stopSession());
-    } else if (state == AppLifecycleState.resumed && _result == null) {
-      _checkNfc();
+      // Keep the reader session alive while the app is in the background so a
+      // tap can still be processed.
+      return;
+    }
+    if (state == AppLifecycleState.resumed && _result == null && !_processing) {
+      if (nfcAvailability == NfcAvailability.enabled &&
+          !_externalMode &&
+          _tab == 0 &&
+          _sessionActive) {
+        unawaited(_restartReader());
+      } else {
+        _checkNfc();
+      }
     }
   }
 
@@ -456,8 +767,21 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         summary = s['data'] as Map<String, dynamic>?;
         online = assignment?['isOnline'] == true;
       });
+      await _syncBackgroundMode();
     } catch (e) {
       _showMessage(e);
+    }
+  }
+
+  Future<void> _syncBackgroundMode() async {
+    if (online == _backgroundActive) return;
+    _backgroundActive = online;
+    if (online) {
+      await DriverBackground.start();
+      await DriverBackground.setScreenAwake(true);
+    } else {
+      await DriverBackground.setScreenAwake(false);
+      await DriverBackground.stop();
     }
   }
 
@@ -541,17 +865,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       _sessionActive = true;
     });
 
-    _timeout?.cancel();
-    _timeout = Timer(const Duration(seconds: 45), () async {
-      if (!mounted || !_sessionActive) return;
-      await _stopSession();
-      if (!mounted) return;
-      setState(
-        () =>
-            _readerMessage = 'No tap detected. Ask the passenger to try again.',
-      );
-    });
-
     try {
       await NfcManager.instance.startSession(
         pollingOptions: {NfcPollingOption.iso14443},
@@ -567,6 +880,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             'Could not start the NFC reader. Check that NFC is on and try again.',
       );
     }
+  }
+
+  Future<void> _restartReader() async {
+    await _stopSession();
+    if (!mounted) return;
+    await _startReader();
   }
 
   Future<void> _handleTag(NfcTag tag) async {
@@ -680,16 +999,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   }
 
   Future<void> _feedback(bool valid) async {
-    try {
-      if (valid) {
-        await HapticFeedback.heavyImpact();
-        await SystemSound.play(SystemSoundType.click);
-      } else {
-        await HapticFeedback.vibrate();
-        await SystemSound.play(SystemSoundType.alert);
-      }
-    } catch (_) {
-      // Feedback is best effort.
+    if (valid) {
+      await PaymentSounds.success();
+    } else {
+      await PaymentSounds.failure();
     }
   }
 
@@ -737,7 +1050,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   }
 
   Future<void> _stopSession() async {
-    _timeout?.cancel();
     if (mounted) setState(() => _sessionActive = false);
     await stopNfcSession();
   }
@@ -751,6 +1063,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         token: widget.token,
       );
       setState(() => online = !online);
+      await _syncBackgroundMode();
     } catch (e) {
       _showMessage(e);
     } finally {
@@ -1282,6 +1595,39 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                       danger: true,
                       trailing: const SizedBox.shrink(),
                       onTap: widget.onLogout,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              AppCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    ProfileRow(
+                      icon: DidaIcons.fingerprint,
+                      label: 'Fingerprint login',
+                      onTap: () => unawaited(
+                        widget.onBiometricChanged(!widget.biometricEnabled),
+                      ),
+                      trailing: Switch(
+                        value: widget.biometricEnabled,
+                        activeThumbColor: DidaColors.accent,
+                        onChanged: (value) =>
+                            unawaited(widget.onBiometricChanged(value)),
+                      ),
+                    ),
+                    const Divider(),
+                    ProfileRow(
+                      icon: DidaIcons.checkCircle,
+                      label: 'Test fare paid sound',
+                      onTap: () => unawaited(PaymentSounds.success()),
+                    ),
+                    const Divider(),
+                    ProfileRow(
+                      icon: DidaIcons.warning,
+                      label: 'Test payment declined sound',
+                      onTap: () => unawaited(PaymentSounds.failure()),
                     ),
                   ],
                 ),
