@@ -60,6 +60,13 @@ jobs:
           storeFile=passenger-release.jks
           EOF
 
+      - name: Show release signing SHA-1
+        env:
+          STORE_PASSWORD: ${{ secrets.PASSENGER_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PASSENGER_KEY_ALIAS }}
+        run: |
+          keytool -list -v -keystore android/app/passenger-release.jks -alias "$KEY_ALIAS" -storepass "$STORE_PASSWORD" | grep "SHA1:"
+
       - name: Install dependencies
         run: flutter pub get
 
