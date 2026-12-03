@@ -12,12 +12,25 @@ const userSchema = new mongoose.Schema({
   },
   passwordHash: {
     type: String,
-    required: true
+    required: false
   },
   role: {
     type: String,
     enum: ['admin', 'bus_operator', 'transport_authority', 'passenger', 'driver'],
     required: true
+  },
+  googleId: {
+    type: String,
+    unique: true,
+    sparse: true
+  },
+  phone: {
+    type: String,
+    trim: true
+  },
+  createdAt: {
+    type: Date,
+    default: Date.now
   }
 }, {
   timestamps: true

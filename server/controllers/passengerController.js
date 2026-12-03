@@ -23,6 +23,7 @@ exports.register = async (req, res) => {
     const fullName = String(req.body.fullName || '').trim();
     const email = String(req.body.email || '').trim().toLowerCase();
     const password = String(req.body.password || '');
+    const phone = String(req.body.phone || '').trim();
 
     if (!fullName || !email || password.length < 6) {
       return res.status(400).json({
@@ -44,6 +45,7 @@ exports.register = async (req, res) => {
     const user = await User.create({
       fullName,
       email,
+      phone: phone || undefined,
       passwordHash,
       role: 'passenger'
     });
@@ -65,6 +67,7 @@ exports.register = async (req, res) => {
           id: user._id,
           fullName: user.fullName,
           email: user.email,
+          phone: user.phone || '',
           role: user.role
         }
       }
@@ -85,6 +88,13 @@ exports.login = async (req, res) => {
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
 
+    if (!user.passwordHash) {
+      return res.status(401).json({
+        success: false,
+        message: 'This account uses Google Sign-In. Continue with Google instead.'
+      });
+    }
+
     const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch) {
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
@@ -100,6 +110,7 @@ exports.login = async (req, res) => {
           id: user._id,
           fullName: user.fullName,
           email: user.email,
+          phone: user.phone || '',
           role: user.role
         }
       }
@@ -362,6 +373,101 @@ exports.getBusTracking = async (req, res) => {
   }
 };
 
+// Google Sign-In (native app flow)
+//
+// The Flutter app obtains an ID token from Google Sign-In and posts it here.
+// We verify it with Google and then issue our own JWT.
+exports.googleSignIn = async (req, res) => {
+  try {
+    const idToken = String(req.body.idToken || '').trim();
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+
+    if (!clientId) {
+      return res.status(503).json({
+        success: false,
+        message: 'Google Sign-In is not configured on the server'
+      });
+    }
+
+    if (!idToken) {
+      return res.status(400).json({ success: false, message: 'Google ID token is required' });
+    }
+
+    const tokenResponse = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`
+    );
+    const payload = await tokenResponse.json();
+
+    if (!tokenResponse.ok || payload.aud !== clientId) {
+      return res.status(401).json({ success: false, message: 'Invalid Google token' });
+    }
+
+    const emailVerified = payload.email_verified === true || payload.email_verified === 'true';
+    if (!emailVerified) {
+      return res.status(401).json({ success: false, message: 'Google email is not verified' });
+    }
+
+    const email = String(payload.email || '').trim().toLowerCase();
+    const googleId = String(payload.sub || '');
+    const fullName = String(payload.name || payload.given_name || 'Google User').trim();
+
+    if (!email || !googleId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Google account is missing an email address'
+      });
+    }
+
+    let user = await User.findOne({ googleId });
+    if (!user) {
+      user = await User.findOne({ email });
+    }
+
+    if (user) {
+      if (user.role !== 'passenger') {
+        return res.status(403).json({
+          success: false,
+          message: 'This account is not a passenger account'
+        });
+      }
+      if (!user.googleId) {
+        user.googleId = googleId;
+        await user.save();
+      }
+    } else {
+      user = await User.create({
+        fullName,
+        email,
+        googleId,
+        role: 'passenger'
+      });
+      await Wallet.create({ passengerId: user._id, balance: 0 });
+    }
+
+    const token = jwt.sign(
+      { userId: user._id, role: user.role },
+      JWT_SECRET,
+      { expiresIn: '24h' }
+    );
+
+    res.json({
+      success: true,
+      data: {
+        token,
+        user: {
+          id: user._id,
+          fullName: user.fullName,
+          email: user.email,
+          phone: user.phone || '',
+          role: user.role
+        }
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 // Submit a passenger complaint
 exports.createComplaint = async (req, res) => {
   try {
@@ -389,12 +495,149 @@ exports.createComplaint = async (req, res) => {
 
 exports.getMyComplaints = async (req, res) => {
   try {
-    const complaints = await Complaint.find({
-      reporterId: req.user._id,
-      reporterRole: 'passenger'
-    }).sort({ createdAt: -1 });
+    const complaints = await Complaint.find({ reporterId: req.user._id, reporterRole: 'passenger' }).sort({ createdAt: -1 });
 
     res.json({ success: true, data: complaints });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// --- New profile & account management methods ---
+
+// Get current passenger profile
+exports.getProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id);
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    const profile = user.toObject();
+    const hasPassword = Boolean(profile.passwordHash);
+    delete profile.passwordHash;
+    profile.hasPassword = hasPassword;
+
+    res.json({ success: true, data: profile });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// Update passenger profile (name, email, phone)
+exports.updateProfile = async (req, res) => {
+  try {
+    const { fullName, email, phone } = req.body;
+    const updateData = {};
+
+    if (fullName !== undefined) {
+      const value = String(fullName).trim();
+      if (!value) {
+        return res.status(400).json({ success: false, message: 'Full name cannot be empty' });
+      }
+      updateData.fullName = value;
+    }
+
+    if (email !== undefined) {
+      const value = String(email).trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+        return res.status(400).json({ success: false, message: 'Enter a valid email address' });
+      }
+      const existing = await User.findOne({ email: value, _id: { $ne: req.user._id } });
+      if (existing) {
+        return res.status(400).json({ success: false, message: 'Email already registered' });
+      }
+      updateData.email = value;
+    }
+
+    if (phone !== undefined) {
+      updateData.phone = String(phone).trim();
+    }
+
+    const user = await User.findByIdAndUpdate(req.user._id, updateData, {
+      new: true,
+      runValidators: true
+    }).select('-passwordHash');
+
+    res.json({ success: true, data: user });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// Change (or set) the passenger password
+exports.changePassword = async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+
+    if (!newPassword) {
+      return res.status(400).json({ success: false, message: 'New password is required' });
+    }
+
+    if (String(newPassword).length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'New password must be at least 6 characters'
+      });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    // Google-only accounts have no password yet: allow setting one without
+    // the current password. Existing password accounts must confirm it.
+    if (user.passwordHash) {
+      if (!currentPassword) {
+        return res.status(400).json({
+          success: false,
+          message: 'Current password is required'
+        });
+      }
+      const isMatch = await bcrypt.compare(currentPassword, user.passwordHash);
+      if (!isMatch) {
+        return res.status(401).json({ success: false, message: 'Current password is incorrect' });
+      }
+    }
+
+    user.passwordHash = await bcrypt.hash(String(newPassword), 10);
+    await user.save();
+
+    res.json({
+      success: true,
+      message: 'Password changed successfully',
+      data: { hasPassword: true }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// Delete/deactivate passenger account
+exports.deleteAccount = async (req, res) => {
+  try {
+    // Hard delete all linked data, then the user
+    const userId = req.user._id;
+
+    // Delete in dependency order (children first)
+    await Transaction.deleteMany({ passengerId: userId });
+    await Ticket.deleteMany({ passengerId: userId });
+    await Complaint.deleteMany({ reporterId: userId, reporterRole: 'passenger' });
+    await Notification.deleteMany({ passengerId: userId });
+    await PhonePayToken.deleteMany({ passengerId: userId });
+
+    // Deactivate cards (soft delete)
+    await NFCCard.updateMany({ passengerId: userId }, { isActive: false });
+
+    // Delete wallet
+    await Wallet.findOneAndDelete({ passengerId: userId });
+
+    // Delete the user account
+    await User.findByIdAndDelete(userId);
+
+    res.json({ success: true, message: 'Account permanently deleted' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

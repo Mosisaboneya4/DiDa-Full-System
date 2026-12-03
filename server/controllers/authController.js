@@ -24,6 +24,14 @@ const login = async (req, res) => {
       });
     }
 
+    if (!user.passwordHash) {
+      return res.status(401).json({
+        success: false,
+        message: 'This account uses Google Sign-In',
+        data: null
+      });
+    }
+
     const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch) {
       return res.status(401).json({
@@ -48,6 +56,7 @@ const login = async (req, res) => {
           id: user._id,
           fullName: user.fullName,
           email: user.email,
+          phone: user.phone || '',
           role: user.role
         }
       }

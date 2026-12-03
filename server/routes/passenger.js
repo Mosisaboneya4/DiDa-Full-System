@@ -16,6 +16,12 @@ router.post('/cards/register', passengerController.registerCard);
 router.get('/cards', passengerController.getCards);
 router.delete('/cards/:id', passengerController.deleteCard);
 
+// Profile & account management
+router.get('/profile', passengerController.getProfile);
+router.put('/profile', passengerController.updateProfile);
+router.post('/profile/change-password', passengerController.changePassword);
+router.delete('/account', passengerController.deleteAccount);
+
 // Phone-to-phone NFC payment
 router.post('/phone-pay/token', passengerController.createPhonePayToken);
 

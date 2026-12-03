@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:dida_ui/dida_ui.dart';
 import 'package:flutter/material.dart';
 
+import 'l10n.dart';
+
 /// First-launch introduction for the passenger app.
 ///
 /// This is presentation only: it does not touch auth, API, NFC, or app state
@@ -30,26 +32,21 @@ class _IntroSlide {
   final String body;
 }
 
-const _slides = <_IntroSlide>[
-  _IntroSlide(
-    image: 'assets/onboarding/tap_to_ride.png',
-    eyebrow: 'Step 1 of 3',
-    title: 'Tap. Ride.\nDone.',
-    body: 'Pay your bus fare with your phone or DiDa card. No cash. No queues.',
-  ),
-  _IntroSlide(
-    image: 'assets/onboarding/top_up.png',
-    eyebrow: 'Step 2 of 3',
-    title: 'Top up in\nseconds.',
-    body: 'Add money instantly and keep your balance ready for every trip.',
-  ),
-  _IntroSlide(
-    image: 'assets/onboarding/trip_history.png',
-    eyebrow: 'Step 3 of 3',
-    title: 'Every trip,\ntracked.',
-    body: 'See your fares, routes, and spending — all in one place.',
-  ),
+const _slideImages = <String>[
+  'assets/onboarding/tap_to_ride.png',
+  'assets/onboarding/top_up.png',
+  'assets/onboarding/trip_history.png',
 ];
+
+_IntroSlide _slideAt(int index) => _IntroSlide(
+  image: _slideImages[index],
+  eyebrow: tr('stepOf', {
+    'current': '${index + 1}',
+    'total': '${_slideImages.length}',
+  }),
+  title: tr('onboarding${index + 1}Title'),
+  body: tr('onboarding${index + 1}Body'),
+);
 
 class _PassengerIntroState extends State<PassengerIntro> {
   final _controller = PageController();
@@ -62,7 +59,7 @@ class _PassengerIntroState extends State<PassengerIntro> {
   }
 
   void _next() {
-    if (_index == _slides.length - 1) {
+    if (_index == _slideImages.length - 1) {
       widget.onDone();
       return;
     }
@@ -74,7 +71,8 @@ class _PassengerIntroState extends State<PassengerIntro> {
 
   @override
   Widget build(BuildContext context) {
-    final last = _index == _slides.length - 1;
+    final slides = List<_IntroSlide>.generate(_slideImages.length, _slideAt);
+    final last = _index == slides.length - 1;
 
     return Scaffold(
       body: Stack(
@@ -87,17 +85,17 @@ class _PassengerIntroState extends State<PassengerIntro> {
                 Expanded(
                   child: PageView.builder(
                     controller: _controller,
-                    itemCount: _slides.length,
+                    itemCount: slides.length,
                     onPageChanged: (index) => setState(() => _index = index),
                     itemBuilder: (context, index) => _IntroPage(
-                      key: ValueKey(_slides[index].image),
-                      slide: _slides[index],
+                      key: ValueKey(slides[index].image),
+                      slide: slides[index],
                     ),
                   ),
                 ),
                 _IntroFooter(
                   index: _index,
-                  count: _slides.length,
+                  count: slides.length,
                   onNext: _next,
                 ),
               ],
@@ -208,7 +206,7 @@ class _IntroHeader extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                'PASSENGER',
+                tr('passengerUpper'),
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   fontSize: 8.5,
                   letterSpacing: 1.9,
@@ -231,7 +229,7 @@ class _IntroHeader extends StatelessWidget {
                   minimumSize: const Size(48, 48),
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                 ),
-                child: const Text('Skip'),
+                child: Text(tr('skip')),
               ),
             ),
           ),
@@ -387,7 +385,7 @@ class _IntroFooter extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           PrimaryButton(
-            label: last ? 'Get started' : 'Next',
+            label: last ? tr('getStarted') : tr('next'),
             icon: last ? DidaIcons.check : null,
             onPressed: onNext,
           ),

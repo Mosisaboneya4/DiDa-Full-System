@@ -39,6 +39,7 @@ class DidaIcons {
   static const scan = PhosphorIconsRegular.scan;
   static const signOut = PhosphorIconsRegular.signOut;
   static const gear = PhosphorIconsRegular.gear;
+  static const settings = PhosphorIconsRegular.gear;
   static const question = PhosphorIconsRegular.question;
   static const translate = PhosphorIconsRegular.translate;
   static const user = PhosphorIconsRegular.user;
@@ -59,4 +60,9 @@ class DidaIcons {
   static const mail = PhosphorIconsRegular.envelopeSimple;
   static const lock = PhosphorIconsRegular.lock;
   static const phone = PhosphorIconsRegular.phone;
+  static const edit = PhosphorIconsRegular.pencilSimple;
+  static const key = PhosphorIconsRegular.key;
+  static const fileText = PhosphorIconsRegular.fileText;
+  static const globe = PhosphorIconsRegular.globe;
+  static const userPlus = PhosphorIconsRegular.userPlus;
 }

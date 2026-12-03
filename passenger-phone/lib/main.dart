@@ -5,67 +5,23 @@ import 'package:dida_ui/dida_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:nfc_manager/nfc_manager.dart';
 import 'package:nfc_manager/nfc_manager_android.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'account_screens.dart';
+import 'api.dart';
+import 'app_lock.dart';
+import 'app_settings.dart';
+import 'format.dart';
+import 'l10n.dart';
 import 'onboarding.dart';
-
-const configuredApiUrl = String.fromEnvironment('API_URL');
-String get apiBaseUrl => configuredApiUrl.isNotEmpty
-    ? configuredApiUrl
-    : (kIsWeb ? 'http://localhost:5000' : 'http://10.0.2.2:5000');
 
 const _phonePayChannel = MethodChannel('com.dida.passenger_phone/phone_pay');
 const _phonePayTokenLifetimeSeconds = 120;
 const _phonePayRefreshAfterSeconds = 90;
-
-class ApiException implements Exception {
-  final String message;
-  final int? statusCode;
-
-  const ApiException(this.message, [this.statusCode]);
-
-  @override
-  String toString() => message;
-}
-
-class Api {
-  static Future<Map<String, dynamic>> request(
-    String method,
-    String path, {
-    Map<String, dynamic>? body,
-    String? token,
-  }) async {
-    final headers = {
-      'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
-    final uri = Uri.parse('$apiBaseUrl$path');
-    final response = switch (method) {
-      'GET' => await http.get(uri, headers: headers),
-      'DELETE' => await http.delete(uri, headers: headers),
-      _ => await http.post(uri, headers: headers, body: jsonEncode(body ?? {})),
-    };
-
-    Map<String, dynamic> data;
-    try {
-      data = jsonDecode(response.body) as Map<String, dynamic>;
-    } catch (_) {
-      data = <String, dynamic>{};
-    }
-
-    if (response.statusCode >= 400) {
-      throw ApiException(
-        (data['message'] ?? 'Request failed').toString(),
-        response.statusCode,
-      );
-    }
-
-    return data;
-  }
-}
 
 Future<NfcAvailability> checkNfcAvailability() async {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
@@ -117,52 +73,40 @@ Future<void> openNfcSettings() async {
   try {
     await _phonePayChannel.invokeMethod('openNfcSettings');
   } catch (_) {
-    throw const ApiException(
-      'Could not open the NFC settings. Open Settings > NFC and turn it on.',
-    );
+    throw ApiException(tr('nfcSettingsFailed'));
   }
 }
 
-String moneyText(dynamic value) {
-  final amount = value is num
-      ? value.toDouble()
-      : double.tryParse('$value') ?? 0;
-  return amount.toStringAsFixed(2);
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await appSettings.load();
+  runApp(const PassengerApp());
 }
-
-DateTime? parseTripDate(dynamic value) {
-  if (value == null) return null;
-  return DateTime.tryParse(value.toString())?.toLocal();
-}
-
-String tripTimeText(dynamic value) {
-  final date = parseTripDate(value);
-  if (date == null) return 'Recently';
-  final now = DateTime.now();
-  final sameDay =
-      date.year == now.year && date.month == now.month && date.day == now.day;
-  final hour = date.hour.toString().padLeft(2, '0');
-  final minute = date.minute.toString().padLeft(2, '0');
-  if (sameDay) return 'Today · $hour:$minute';
-  final month = date.month.toString().padLeft(2, '0');
-  final day = date.day.toString().padLeft(2, '0');
-  return '$month/$day · $hour:$minute';
-}
-
-void main() => runApp(const PassengerApp());
 
 class PassengerApp extends StatelessWidget {
   const PassengerApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    title: 'DiDa Passenger',
-    theme: DidaTheme.dark,
-    darkTheme: DidaTheme.dark,
-    themeMode: ThemeMode.dark,
-    home: const PassengerHome(),
-  );
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: appSettings,
+      builder: (context, _) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: tr('appTitle'),
+        theme: DidaTheme.dark,
+        darkTheme: DidaTheme.dark,
+        themeMode: ThemeMode.dark,
+        locale: localeFor(appSettings.languageCode),
+        supportedLocales: const [Locale('en'), Locale('am')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: const PassengerHome(),
+      ),
+    );
+  }
 }
 
 class PassengerHome extends StatefulWidget {
@@ -206,19 +150,28 @@ class _PassengerHomeState extends State<PassengerHome> {
 
   Future<void> _auth(String path, Map<String, dynamic> body) async {
     final result = await Api.request('POST', path, body: body);
+    final authUser = Map<String, dynamic>.from(result['data']['user'] as Map);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('token', result['data']['token']);
-    await prefs.setString('user', jsonEncode(result['data']['user']));
+    await prefs.setString('user', jsonEncode(authUser));
+    if (!mounted) return;
     setState(() {
       token = result['data']['token'];
-      user = result['data']['user'];
+      user = authUser;
     });
+  }
+
+  Future<void> _updateUser(Map<String, dynamic> updated) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('user', jsonEncode(updated));
+    if (mounted) setState(() => user = updated);
   }
 
   Future<void> _logout() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('token');
     await prefs.remove('user');
+    if (!mounted) return;
     setState(() {
       token = null;
       user = null;
@@ -233,37 +186,54 @@ class _PassengerHomeState extends State<PassengerHome> {
     if (showIntro) {
       return PassengerIntro(onDone: _finishIntro);
     }
-    return token == null
-        ? AuthPage(onAuth: _auth)
-        : PassengerDashboard(token: token!, user: user!, onLogout: _logout);
+    if (token == null) {
+      return AuthPage(onAuth: _auth);
+    }
+    return AppLockGate(
+      onLogout: _logout,
+      child: PassengerDashboard(
+        token: token!,
+        user: user ?? const <String, dynamic>{},
+        onLogout: _logout,
+        onUserChanged: _updateUser,
+      ),
+    );
   }
 }
 
 class AuthPage extends StatefulWidget {
-  final Future<void> Function(String, Map<String, dynamic>) onAuth;
-
   const AuthPage({super.key, required this.onAuth});
+
+  final Future<void> Function(String, Map<String, dynamic>) onAuth;
 
   @override
   State<AuthPage> createState() => _AuthPageState();
 }
 
 class _AuthPageState extends State<AuthPage> {
+  static Future<void>? _googleInitialization;
+
+  final _formKey = GlobalKey<FormState>();
   final name = TextEditingController();
   final email = TextEditingController(text: 'passenger@dida.com');
   final password = TextEditingController(text: 'password123');
+  final phone = TextEditingController();
   bool register = false;
   bool busy = false;
+  bool googleBusy = false;
+  bool _obscure = true;
 
   @override
   void dispose() {
     name.dispose();
     email.dispose();
     password.dispose();
+    phone.dispose();
     super.dispose();
   }
 
   Future<void> submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => busy = true);
     try {
       await widget.onAuth(
@@ -272,125 +242,273 @@ class _AuthPageState extends State<AuthPage> {
             ? {
                 'fullName': name.text.trim(),
                 'email': email.text.trim(),
+                'phone': phone.text.trim(),
                 'password': password.text,
               }
             : {'email': email.text.trim(), 'password': password.text},
       );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
-      }
+      if (mounted) showAppMessage(context, errorMessage(e));
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
+  Future<void> _continueWithGoogle() async {
+    const clientId = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
+    if (clientId.isEmpty) {
+      showAppMessage(context, tr('googleNotConfigured'));
+      return;
+    }
+    setState(() => googleBusy = true);
+    try {
+      await (_googleInitialization ??= GoogleSignIn.instance.initialize(
+        serverClientId: clientId,
+      ));
+      final account = await GoogleSignIn.instance.authenticate();
+      final idToken = account.authentication.idToken;
+      if (idToken == null) {
+        throw ApiException(tr('googleNoToken'));
+      }
+      await widget.onAuth('/api/auth/google', {'idToken': idToken});
+    } on GoogleSignInException catch (e) {
+      if (!mounted) return;
+      showAppMessage(
+        context,
+        e.code == GoogleSignInExceptionCode.canceled
+            ? tr('googleCancelled')
+            : tr('googleFailed'),
+      );
+    } catch (e) {
+      if (mounted) showAppMessage(context, errorMessage(e));
+    } finally {
+      if (mounted) setState(() => googleBusy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isBusy = busy || googleBusy;
     return Scaffold(
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 64,
-                      height: 64,
-                      decoration: const BoxDecoration(
-                        color: DidaColors.accent,
-                        shape: BoxShape.circle,
+        child: Stack(
+          children: [
+            Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 56, 24, 24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 64,
+                          height: 64,
+                          decoration: const BoxDecoration(
+                            color: DidaColors.accent,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            DidaIcons.nfc,
+                            color: DidaColors.onAccent,
+                            size: 30,
+                          ),
+                        ),
                       ),
-                      child: const Icon(
-                        DidaIcons.nfc,
-                        color: DidaColors.onAccent,
-                        size: 30,
+                      const SizedBox(height: 16),
+                      Text(
+                        'DiDa',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.displaySmall
+                            ?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -1.8,
+                            ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'DiDa',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -1.8,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    register
-                        ? 'Create your passenger account'
-                        : 'Tap. Ride. Done.',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 28),
-                  AppCard(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (register) ...[
-                          TextField(
-                            controller: name,
-                            textInputAction: TextInputAction.next,
-                            decoration: const InputDecoration(
-                              labelText: 'Full name',
-                              prefixIcon: Icon(DidaIcons.user),
+                      const SizedBox(height: 4),
+                      Text(
+                        register ? tr('createAccountSubtitle') : tr('tagline'),
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 28),
+                      AppCard(
+                        padding: const EdgeInsets.all(20),
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (register) ...[
+                                TextFormField(
+                                  controller: name,
+                                  textInputAction: TextInputAction.next,
+                                  textCapitalization: TextCapitalization.words,
+                                  decoration: InputDecoration(
+                                    labelText: tr('fullName'),
+                                    prefixIcon: const Icon(DidaIcons.user),
+                                  ),
+                                  validator: (value) =>
+                                      (value ?? '').trim().isEmpty
+                                      ? tr('fieldRequired')
+                                      : null,
+                                ),
+                                const SizedBox(height: 12),
+                              ],
+                              TextFormField(
+                                controller: email,
+                                keyboardType: TextInputType.emailAddress,
+                                textInputAction: TextInputAction.next,
+                                autocorrect: false,
+                                decoration: InputDecoration(
+                                  labelText: tr('email'),
+                                  prefixIcon: const Icon(DidaIcons.mail),
+                                ),
+                                validator: (value) {
+                                  final text = (value ?? '').trim();
+                                  if (text.isEmpty) return tr('fieldRequired');
+                                  if (!RegExp(
+                                    r'^[^\s@]+@[^\s@]+\.[^\s@]+$',
+                                  ).hasMatch(text)) {
+                                    return tr('invalidEmail');
+                                  }
+                                  return null;
+                                },
+                              ),
+                              if (register) ...[
+                                const SizedBox(height: 12),
+                                TextFormField(
+                                  controller: phone,
+                                  keyboardType: TextInputType.phone,
+                                  textInputAction: TextInputAction.next,
+                                  decoration: InputDecoration(
+                                    labelText: tr('phoneOptional'),
+                                    prefixIcon: const Icon(DidaIcons.phone),
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 12),
+                              TextFormField(
+                                controller: password,
+                                obscureText: _obscure,
+                                textInputAction: TextInputAction.done,
+                                onFieldSubmitted: (_) =>
+                                    isBusy ? null : submit(),
+                                decoration: InputDecoration(
+                                  labelText: tr('password'),
+                                  prefixIcon: const Icon(DidaIcons.lock),
+                                  suffixIcon: IconButton(
+                                    onPressed: () =>
+                                        setState(() => _obscure = !_obscure),
+                                    icon: Icon(
+                                      _obscure
+                                          ? DidaIcons.info
+                                          : DidaIcons.check,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ),
+                                validator: (value) {
+                                  if ((value ?? '').isEmpty) {
+                                    return tr('fieldRequired');
+                                  }
+                                  if (register && (value ?? '').length < 6) {
+                                    return tr('passwordTooShort');
+                                  }
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: 20),
+                              PrimaryButton(
+                                label: register
+                                    ? tr('createAccount')
+                                    : tr('signIn'),
+                                loading: busy,
+                                onPressed: isBusy ? null : submit,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          const Expanded(child: Divider()),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Text(
+                              tr('orContinueWith'),
+                              style: Theme.of(context).textTheme.labelSmall,
                             ),
                           ),
-                          const SizedBox(height: 12),
+                          const Expanded(child: Divider()),
                         ],
-                        TextField(
-                          controller: email,
-                          keyboardType: TextInputType.emailAddress,
-                          textInputAction: TextInputAction.next,
-                          autocorrect: false,
-                          decoration: const InputDecoration(
-                            labelText: 'Email',
-                            prefixIcon: Icon(DidaIcons.mail),
+                      ),
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        onPressed: isBusy ? null : _continueWithGoogle,
+                        icon: googleBusy
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Container(
+                                width: 22,
+                                height: 22,
+                                alignment: Alignment.center,
+                                decoration: const BoxDecoration(
+                                  color: Colors.white,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Text(
+                                  'G',
+                                  style: TextStyle(
+                                    color: Color(0xFF4285F4),
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                        label: Text(tr('continueWithGoogle')),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(52),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
                           ),
                         ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: password,
-                          obscureText: true,
-                          textInputAction: TextInputAction.done,
-                          onSubmitted: (_) => busy ? null : submit(),
-                          decoration: const InputDecoration(
-                            labelText: 'Password',
-                            prefixIcon: Icon(DidaIcons.lock),
-                          ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: isBusy
+                            ? null
+                            : () => setState(() => register = !register),
+                        child: Text(
+                          register ? tr('alreadyHaveAccount') : tr('newToDida'),
                         ),
-                        const SizedBox(height: 20),
-                        PrimaryButton(
-                          label: register ? 'Create account' : 'Sign in',
-                          loading: busy,
-                          onPressed: submit,
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: () => setState(() => register = !register),
-                    child: Text(
-                      register
-                          ? 'Already have an account? Sign in'
-                          : 'New to DiDa? Create an account',
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
+            Positioned(
+              top: 6,
+              right: 10,
+              child: TextButton.icon(
+                onPressed: () => appSettings.setLanguage(
+                  appSettings.languageCode == 'en' ? 'am' : 'en',
+                ),
+                icon: const Icon(DidaIcons.globe, size: 18),
+                label: Text(
+                  appSettings.languageCode == 'en' ? 'አማርኛ' : 'English',
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -401,12 +519,14 @@ class PassengerDashboard extends StatefulWidget {
   final String token;
   final Map<String, dynamic> user;
   final VoidCallback onLogout;
+  final Future<void> Function(Map<String, dynamic>) onUserChanged;
 
   const PassengerDashboard({
     super.key,
     required this.token,
     required this.user,
     required this.onLogout,
+    required this.onUserChanged,
   });
 
   @override
@@ -420,12 +540,41 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
   List<dynamic> trips = [];
   List<dynamic> transactions = [];
   NfcAvailability? nfcAvailability;
+  late Map<String, dynamic> _user = Map<String, dynamic>.from(widget.user);
 
   @override
   void initState() {
     super.initState();
     _load();
+    _loadProfile();
     _checkNfc();
+  }
+
+  Future<void> _loadProfile() async {
+    try {
+      final result = await Api.request(
+        'GET',
+        '/api/passenger/profile',
+        token: widget.token,
+      );
+      if (!mounted) return;
+      final updated = Map<String, dynamic>.from(result['data'] as Map);
+      setState(() => _user = updated);
+      await widget.onUserChanged(updated);
+    } catch (_) {
+      // The cached profile is still usable if this request fails.
+    }
+  }
+
+  Future<void> _applyUser(Map<String, dynamic> updated) async {
+    setState(() => _user = updated);
+    await widget.onUserChanged(updated);
+  }
+
+  Future<void> _openNotifications() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => NotificationsPage(token: widget.token)),
+    );
   }
 
   Future<void> _load() async {
@@ -466,12 +615,12 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(e.toString())));
+    ).showSnackBar(SnackBar(content: Text(errorMessage(e))));
   }
 
   Future<bool> _topUp(double value) async {
     if (value <= 0) {
-      _message('Enter a valid amount');
+      _message(tr('enterAmount'));
       return false;
     }
     try {
@@ -498,7 +647,7 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
       await _load();
       if (!mounted) return;
       setState(() => tab = 2);
-      _message('Card added to My Cards');
+      _message(tr('cardAddedToCards'));
     }
   }
 
@@ -507,16 +656,16 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
       final action = await showDialog<String>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('NFC is turned off'),
-          content: const Text('Turn on NFC to pay with your phone.'),
+          title: Text(tr('nfcTurnedOff')),
+          content: Text(tr('turnOnNfcToPay')),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, 'cancel'),
-              child: const Text('Not now'),
+              child: Text(tr('notNow')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, 'settings'),
-              child: const Text('Open settings'),
+              child: Text(tr('openSettings')),
             ),
           ],
         ),
@@ -534,7 +683,7 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
     }
 
     if (nfcAvailability != NfcAvailability.enabled) {
-      _message('Phone payments need an Android phone with NFC.');
+      _message(tr('phonePayNeedsNfc'));
       return;
     }
 
@@ -596,7 +745,7 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
           index: tab,
           children: [
             _HomeView(
-              user: widget.user,
+              user: _user,
               balance: balance,
               spentToday: _spentToday,
               cards: cards,
@@ -607,6 +756,7 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
               onPhonePay: _openPhonePay,
               showPhonePay: _showPhonePay,
               onViewTrips: () => setState(() => tab = 1),
+              onOpenNotifications: _openNotifications,
               onMessage: _message,
             ),
             _TripsView(trips: trips, onRefresh: _load),
@@ -617,24 +767,26 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
               onRefresh: _load,
             ),
             _ProfileView(
-              user: widget.user,
+              token: widget.token,
+              user: _user,
               onLogout: widget.onLogout,
-              onMessage: _message,
+              onUserChanged: _applyUser,
+              onOpenNotifications: _openNotifications,
             ),
           ],
         ),
       ),
       bottomNavigationBar: DidaBottomNav(
-        items: const [
-          DidaNavItem(icon: DidaIcons.home, label: 'Home'),
-          DidaNavItem(icon: DidaIcons.trips, label: 'Trips'),
-          DidaNavItem(icon: DidaIcons.cards, label: 'Cards'),
-          DidaNavItem(icon: DidaIcons.profile, label: 'Profile'),
+        items: [
+          DidaNavItem(icon: DidaIcons.home, label: tr('home')),
+          DidaNavItem(icon: DidaIcons.trips, label: tr('trips')),
+          DidaNavItem(icon: DidaIcons.cards, label: tr('cards')),
+          DidaNavItem(icon: DidaIcons.profile, label: tr('profile')),
         ],
         selectedIndex: tab,
         onSelected: (value) => setState(() => tab = value),
         onCenterTap: _showPhonePay ? _openPhonePay : null,
-        centerLabel: 'Pay',
+        centerLabel: tr('pay'),
       ),
     );
   }
@@ -653,6 +805,7 @@ class _HomeView extends StatelessWidget {
     required this.onPhonePay,
     required this.showPhonePay,
     required this.onViewTrips,
+    required this.onOpenNotifications,
     required this.onMessage,
   });
 
@@ -667,6 +820,7 @@ class _HomeView extends StatelessWidget {
   final VoidCallback onPhonePay;
   final bool showPhonePay;
   final VoidCallback onViewTrips;
+  final VoidCallback onOpenNotifications;
   final void Function(Object) onMessage;
 
   @override
@@ -684,11 +838,11 @@ class _HomeView extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 22),
         children: [
           AppTopBar(
-            title: 'Home',
+            title: tr('home'),
             trailing: CircleIconButton(
               icon: DidaIcons.bell,
-              onTap: () => onMessage('Notifications are coming soon'),
-              tooltip: 'Notifications',
+              onTap: onOpenNotifications,
+              tooltip: tr('notifications'),
             ),
           ),
           Padding(
@@ -697,7 +851,7 @@ class _HomeView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TransitCard(
-                  nickname: card == null ? 'Add your card' : nickname,
+                  nickname: card == null ? tr('addYourCard') : nickname,
                   uid: uid,
                   active: card != null,
                   onTap: card == null ? onAddCard : null,
@@ -706,23 +860,23 @@ class _HomeView extends StatelessWidget {
                 BalanceCard(
                   balance: balance,
                   subtitle: spentToday > 0
-                      ? '-${moneyText(spentToday)} ETB spent today'
-                      : 'No spend today',
+                      ? '-${tr('spentToday', {'amount': moneyText(spentToday)})}'
+                      : tr('noSpendToday'),
                   actions: [
                     CircleAction(
                       icon: DidaIcons.plus,
-                      label: 'Top up',
+                      label: tr('topUp'),
                       onTap: onTopUp,
                     ),
                     CircleAction(
                       icon: DidaIcons.card,
-                      label: 'Add card',
+                      label: tr('addCard'),
                       onTap: onAddCard,
                     ),
                     if (showPhonePay)
                       CircleAction(
                         icon: DidaIcons.nfc,
-                        label: 'Pay phone',
+                        label: tr('payPhone'),
                         onTap: onPhonePay,
                         accent: true,
                       ),
@@ -730,8 +884,8 @@ class _HomeView extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 SectionHeader(
-                  title: 'Recent trips',
-                  actionLabel: 'View all',
+                  title: tr('recentTrips'),
+                  actionLabel: tr('viewAll'),
                   onAction: onViewTrips,
                 ),
                 if (trips.isEmpty)
@@ -749,12 +903,12 @@ class _HomeView extends StatelessWidget {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'No trips yet',
+                          tr('noTripsYet'),
                           style: Theme.of(context).textTheme.titleSmall,
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Your rides will show up here.',
+                          tr('ridesShowHere'),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -764,9 +918,10 @@ class _HomeView extends StatelessWidget {
                   ...trips.map(
                     (trip) => TripTile(
                       title:
-                          trip['routeId']?['routeName']?.toString() ?? 'Trip',
+                          trip['routeId']?['routeName']?.toString() ??
+                          tr('trip'),
                       subtitle: tripTimeText(trip['createdAt']),
-                      amount: '-${moneyText(trip['fareAmount'])} ETB',
+                      amount: '-${moneyText(trip['fareAmount'])} ${tr('etb')}',
                       icon: trip['paymentMethod'] == 'phone'
                           ? DidaIcons.nfc
                           : DidaIcons.bus,
@@ -794,7 +949,7 @@ class _TripsView extends StatefulWidget {
 class _TripsViewState extends State<_TripsView> {
   int _range = 1;
 
-  static const _labels = ['Monthly', 'Weekly', 'Daily'];
+  List<String> get _labels => [tr('monthly'), tr('weekly'), tr('daily')];
 
   List<dynamic> get _filtered {
     final now = DateTime.now();
@@ -857,12 +1012,12 @@ class _TripsViewState extends State<_TripsView> {
         padding: const EdgeInsets.only(bottom: 22),
         children: [
           AppTopBar(
-            title: 'Trips',
-            subtitle: 'Your ride activity',
+            title: tr('trips'),
+            subtitle: tr('rideActivity'),
             trailing: CircleIconButton(
               icon: DidaIcons.refresh,
               onTap: widget.onRefresh,
-              tooltip: 'Refresh',
+              tooltip: tr('refresh'),
             ),
           ),
           Padding(
@@ -882,13 +1037,13 @@ class _TripsViewState extends State<_TripsView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Total spent',
+                        tr('totalSpent'),
                         style: Theme.of(context).textTheme.labelMedium
                             ?.copyWith(color: DidaColors.textSecondary),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${moneyText(_total)} ETB',
+                        '${moneyText(_total)} ${tr('etb')}',
                         style: Theme.of(
                           context,
                         ).textTheme.displaySmall?.copyWith(fontSize: 34),
@@ -903,7 +1058,7 @@ class _TripsViewState extends State<_TripsView> {
                   children: [
                     Expanded(
                       child: StatCard(
-                        label: 'Trips',
+                        label: tr('trips'),
                         value: '${filtered.length}',
                         icon: DidaIcons.bus,
                         data: _sparkline,
@@ -912,8 +1067,8 @@ class _TripsViewState extends State<_TripsView> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: StatCard(
-                        label: 'Average fare',
-                        value: '${moneyText(_average)} ETB',
+                        label: tr('averageFare'),
+                        value: '${moneyText(_average)} ${tr('etb')}',
                         icon: DidaIcons.chartLine,
                         data: _sparkline,
                       ),
@@ -921,20 +1076,21 @@ class _TripsViewState extends State<_TripsView> {
                   ],
                 ),
                 const SizedBox(height: 18),
-                SectionHeader(title: 'All trips'),
+                SectionHeader(title: tr('allTrips')),
                 if (filtered.isEmpty)
                   EmptyState(
                     icon: DidaIcons.receipt,
-                    title: 'No trips in this range',
-                    message: 'Switch the range or take a ride to see it here.',
+                    title: tr('noTripsInRange'),
+                    message: tr('switchRange'),
                   )
                 else
                   ...filtered.map(
                     (trip) => TripTile(
                       title:
-                          trip['routeId']?['routeName']?.toString() ?? 'Trip',
+                          trip['routeId']?['routeName']?.toString() ??
+                          tr('trip'),
                       subtitle: tripTimeText(trip['createdAt']),
-                      amount: '-${moneyText(trip['fareAmount'])} ETB',
+                      amount: '-${moneyText(trip['fareAmount'])} ${tr('etb')}',
                       icon: trip['paymentMethod'] == 'phone'
                           ? DidaIcons.nfc
                           : DidaIcons.bus,
@@ -972,17 +1128,14 @@ class _CardsView extends StatelessWidget {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 22),
         children: [
-          const AppTopBar(
-            title: 'My cards',
-            subtitle: 'Tap a card on the driver reader to pay',
-          ),
+          AppTopBar(title: tr('myCards'), subtitle: tr('tapCardToPay')),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 PrimaryButton(
-                  label: 'Add card',
+                  label: tr('addCard'),
                   icon: DidaIcons.plus,
                   onPressed: onAddCard,
                 ),
@@ -990,9 +1143,8 @@ class _CardsView extends StatelessWidget {
                 if (cards.isEmpty)
                   EmptyState(
                     icon: DidaIcons.cards,
-                    title: 'No cards yet',
-                    message:
-                        'Add an NFC card to pay for your trips without typing.',
+                    title: tr('noCardsYet'),
+                    message: tr('addNfcCard'),
                   )
                 else
                   ...cards.asMap().entries.map((entry) {
@@ -1024,27 +1176,105 @@ class _CardsView extends StatelessWidget {
   }
 }
 
-class _ProfileView extends StatelessWidget {
+class _ProfileView extends StatefulWidget {
   const _ProfileView({
+    required this.token,
     required this.user,
     required this.onLogout,
-    required this.onMessage,
+    required this.onUserChanged,
+    required this.onOpenNotifications,
   });
 
+  final String token;
   final Map<String, dynamic> user;
   final VoidCallback onLogout;
-  final void Function(Object) onMessage;
+  final Future<void> Function(Map<String, dynamic>) onUserChanged;
+  final VoidCallback onOpenNotifications;
+
+  @override
+  State<_ProfileView> createState() => _ProfileViewState();
+}
+
+class _ProfileViewState extends State<_ProfileView> {
+  late bool _hasPassword = widget.user['hasPassword'] == true;
+
+  @override
+  void didUpdateWidget(covariant _ProfileView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.user['hasPassword'] != oldWidget.user['hasPassword']) {
+      _hasPassword = widget.user['hasPassword'] == true;
+    }
+  }
+
+  Future<void> _openEditProfile() async {
+    final updated = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(
+        builder: (_) => EditProfilePage(token: widget.token, user: widget.user),
+      ),
+    );
+    if (updated != null) {
+      await widget.onUserChanged({...widget.user, ...updated});
+    }
+  }
+
+  Future<void> _openPassword() async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) =>
+            ChangePasswordPage(token: widget.token, hasPassword: _hasPassword),
+      ),
+    );
+    if (changed == true && mounted) {
+      setState(() => _hasPassword = true);
+      await widget.onUserChanged({...widget.user, 'hasPassword': true});
+    }
+  }
+
+  Future<void> _openDeleteAccount() async {
+    final deleted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => DeleteAccountPage(token: widget.token)),
+    );
+    if (deleted == true && mounted) {
+      showAppMessage(context, tr('accountDeleted'));
+      widget.onLogout();
+    }
+  }
+
+  Future<void> _confirmLogout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr('logOut')),
+        content: Text(tr('logOutConfirm')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(tr('cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr('logOut')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) widget.onLogout();
+  }
+
+  void _push(Widget page) {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  }
 
   @override
   Widget build(BuildContext context) {
-    final name = user['fullName']?.toString() ?? 'Passenger';
-    final email = user['email']?.toString() ?? '';
-    final phone = user['phone']?.toString() ?? '';
+    final name = widget.user['fullName']?.toString() ?? tr('passenger');
+    final email = widget.user['email']?.toString() ?? '';
+    final phone = widget.user['phone']?.toString() ?? '';
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 22),
       children: [
-        const AppTopBar(title: 'Profile', subtitle: 'Account and preferences'),
+        AppTopBar(title: tr('profile'), subtitle: tr('profileSubtitle')),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Column(
@@ -1071,60 +1301,143 @@ class _ProfileView extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const PillBadge(label: 'PASSENGER'),
+                    PillBadge(label: tr('passengerUpper')),
                   ],
                 ),
               ),
               const SizedBox(height: 14),
+              _ProfileSectionLabel(tr('account')),
+              AppCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    ProfileRow(
+                      icon: DidaIcons.edit,
+                      label: tr('editProfile'),
+                      onTap: _openEditProfile,
+                    ),
+                    const Divider(),
+                    ProfileRow(
+                      icon: DidaIcons.key,
+                      label: _hasPassword
+                          ? tr('changePassword')
+                          : tr('setPassword'),
+                      onTap: _openPassword,
+                    ),
+                    const Divider(),
+                    ProfileRow(
+                      icon: DidaIcons.trash,
+                      label: tr('deleteAccount'),
+                      danger: true,
+                      onTap: _openDeleteAccount,
+                    ),
+                  ],
+                ),
+              ),
+              _ProfileSectionLabel(tr('preferences')),
               AppCard(
                 padding: EdgeInsets.zero,
                 child: Column(
                   children: [
                     ProfileRow(
                       icon: DidaIcons.bell,
-                      label: 'Notifications',
-                      onTap: () => onMessage('Notifications are coming soon'),
+                      label: tr('notifications'),
+                      onTap: widget.onOpenNotifications,
                     ),
                     const Divider(),
                     ProfileRow(
-                      icon: DidaIcons.question,
-                      label: 'Help',
-                      onTap: () => onMessage('Help is coming soon'),
+                      icon: DidaIcons.settings,
+                      label: tr('notificationSettings'),
+                      onTap: () => _push(const NotificationSettingsPage()),
                     ),
                     const Divider(),
                     ProfileRow(
-                      icon: DidaIcons.userCircle,
-                      label: 'Account',
-                      onTap: () =>
-                          onMessage('Account settings are coming soon'),
+                      icon: DidaIcons.globe,
+                      label: tr('language'),
+                      onTap: () => _push(const LanguagePage()),
                     ),
                     const Divider(),
                     ProfileRow(
-                      icon: DidaIcons.translate,
-                      label: 'Language',
-                      onTap: () =>
-                          onMessage('Language settings are coming soon'),
-                    ),
-                    const Divider(),
-                    ProfileRow(
-                      icon: DidaIcons.signOut,
-                      label: 'Log out',
-                      danger: true,
-                      trailing: const SizedBox.shrink(),
-                      onTap: onLogout,
+                      icon: DidaIcons.shield,
+                      label: tr('security'),
+                      onTap: () => _push(
+                        SecurityPage(
+                          token: widget.token,
+                          hasPassword: _hasPassword,
+                        ),
+                      ),
                     ),
                   ],
                 ),
               ),
+              _ProfileSectionLabel(tr('more')),
+              AppCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    ProfileRow(
+                      icon: DidaIcons.fileText,
+                      label: tr('privacyPolicy'),
+                      onTap: () => _push(const PrivacyPolicyPage()),
+                    ),
+                    const Divider(),
+                    ProfileRow(
+                      icon: DidaIcons.question,
+                      label: tr('helpSupport'),
+                      onTap: () => _push(const HelpPage()),
+                    ),
+                    const Divider(),
+                    ProfileRow(
+                      icon: DidaIcons.info,
+                      label: tr('about'),
+                      onTap: () => _push(const AboutPage()),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              AppCard(
+                padding: EdgeInsets.zero,
+                child: ProfileRow(
+                  icon: DidaIcons.signOut,
+                  label: tr('logOut'),
+                  danger: true,
+                  trailing: const SizedBox.shrink(),
+                  onTap: _confirmLogout,
+                ),
+              ),
               const SizedBox(height: 18),
               Text(
-                'DiDa Passenger · 1.0.0',
+                tr('appVersion'),
                 style: Theme.of(context).textTheme.labelSmall,
               ),
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ProfileSectionLabel extends StatelessWidget {
+  const _ProfileSectionLabel(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(
+            color: DidaColors.textSecondary,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1202,12 +1515,12 @@ class _TopUpPageState extends State<TopUpPage>
         child: Column(
           children: [
             AppTopBar(
-              title: 'Top up',
-              subtitle: 'Add money to your wallet',
+              title: tr('topUpTitle'),
+              subtitle: tr('addMoneyToWallet'),
               leading: CircleIconButton(
                 icon: DidaIcons.arrowLeft,
                 onTap: () => Navigator.of(context).pop(),
-                tooltip: 'Back',
+                tooltip: tr('back'),
               ),
             ),
             Expanded(
@@ -1217,7 +1530,7 @@ class _TopUpPageState extends State<TopUpPage>
                   children: [
                     const SizedBox(height: 18),
                     Text(
-                      'Amount',
+                      tr('amount'),
                       style: Theme.of(context).textTheme.labelMedium,
                     ),
                     const SizedBox(height: 8),
@@ -1232,7 +1545,7 @@ class _TopUpPageState extends State<TopUpPage>
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          'ETB',
+                          tr('etb'),
                           style: Theme.of(context).textTheme.titleMedium
                               ?.copyWith(
                                 color: DidaColors.textSecondary,
@@ -1278,7 +1591,7 @@ class _TopUpPageState extends State<TopUpPage>
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
               child: PrimaryButton(
-                label: 'Top up',
+                label: tr('topUp'),
                 loading: _busy,
                 onPressed: _value == null || _value! <= 0 ? null : _submit,
               ),
@@ -1371,18 +1684,16 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
     final action = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('NFC is turned off'),
-        content: const Text(
-          'Turn on NFC to scan a card. You can also enter the card ID manually.',
-        ),
+        title: Text(tr('nfcTurnedOff')),
+        content: Text(tr('turnOnNfcToScan')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, 'manual'),
-            child: const Text('Enter manually'),
+            child: Text(tr('enterManually')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, 'settings'),
-            child: const Text('Open settings'),
+            child: Text(tr('openSettings')),
           ),
         ],
       ),
@@ -1421,8 +1732,7 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
       await _stopSession();
       if (!mounted) return;
       setState(() {
-        _error =
-            'No card detected. Hold the card against the back of your phone and try again.';
+        _error = tr('noCardDetected');
       });
     });
 
@@ -1437,8 +1747,7 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
       await _stopSession();
       if (!mounted) return;
       setState(() {
-        _error =
-            'Could not start the NFC reader. Check that NFC is on and try again.';
+        _error = tr('nfcStartFailed');
       });
     }
   }
@@ -1457,7 +1766,7 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
       if (!mounted) return;
       setState(() {
         _processing = false;
-        _error = 'This tag could not be read. Try another card.';
+        _error = tr('tagReadFailed');
       });
       HapticFeedback.vibrate();
       return;
@@ -1496,9 +1805,7 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
       HapticFeedback.vibrate();
       setState(() {
         _processing = false;
-        _error = e is ApiException
-            ? e.message
-            : 'Could not add this card. Check your connection and try again.';
+        _error = e is ApiException ? e.toString() : tr('cardAddFailed');
       });
     }
   }
@@ -1506,7 +1813,7 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
   Future<void> _submitManual() async {
     final uid = normalizeCardUidInput(_manualUid.text);
     if (uid.isEmpty) {
-      setState(() => _error = 'Enter the card ID printed on the card.');
+      setState(() => _error = tr('enterCardId'));
       return;
     }
     await _register(uid);
@@ -1522,7 +1829,7 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(e.toString())));
+    ).showSnackBar(SnackBar(content: Text(errorMessage(e))));
   }
 
   @override
@@ -1533,12 +1840,12 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
         child: Column(
           children: [
             AppTopBar(
-              title: 'Add card',
-              subtitle: 'Link an NFC transit card',
+              title: tr('addCard'),
+              subtitle: tr('linkNfcCard'),
               leading: CircleIconButton(
                 icon: DidaIcons.arrowLeft,
                 onTap: () => Navigator.of(context).pop(),
-                tooltip: 'Back',
+                tooltip: tr('back'),
               ),
             ),
             Expanded(
@@ -1582,7 +1889,7 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
                 ),
                 const SizedBox(height: 20),
                 Text(
-                  'Card added',
+                  tr('cardAdded'),
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 8),
@@ -1594,7 +1901,7 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'It is now in My Cards.',
+                  tr('nowInMyCards'),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
@@ -1617,27 +1924,27 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
       children: [
         _infoBanner(
           _availability == NfcAvailability.unsupported
-              ? 'NFC is not available on this phone. Enter the card ID printed on the card.'
-              : 'Enter the card ID printed on the card. This is the fallback when scanning is not possible.',
+              ? tr('nfcUnsupportedManual')
+              : tr('cardIdFallback'),
         ),
         const SizedBox(height: 20),
-        Text('Card details', style: Theme.of(context).textTheme.titleLarge),
+        Text(tr('cardDetails'), style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 12),
         TextField(
           controller: _manualUid,
           textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(
-            labelText: 'Card ID',
+          decoration: InputDecoration(
+            labelText: tr('cardId'),
             hintText: '04:A3:B2:C1:D0:E5:F6',
-            prefixIcon: Icon(DidaIcons.identification),
+            prefixIcon: const Icon(DidaIcons.identification),
           ),
         ),
         const SizedBox(height: 12),
         TextField(
           controller: _nickname,
-          decoration: const InputDecoration(
-            labelText: 'Nickname (optional)',
-            prefixIcon: Icon(DidaIcons.card),
+          decoration: InputDecoration(
+            labelText: tr('nicknameOptional'),
+            prefixIcon: const Icon(DidaIcons.card),
           ),
         ),
         if (_error != null) ...[
@@ -1646,7 +1953,7 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
         ],
         const SizedBox(height: 18),
         PrimaryButton(
-          label: _processing ? 'Adding card...' : 'Add card',
+          label: _processing ? tr('addingCard') : tr('addCard'),
           loading: _processing,
           onPressed: _submitManual,
         ),
@@ -1660,7 +1967,7 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
               });
               _startScan();
             },
-            child: const Text('Scan card instead'),
+            child: Text(tr('scanCardInstead')),
           ),
         ],
       ],
@@ -1701,23 +2008,19 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
         ),
         const SizedBox(height: 8),
         Text(
-          'Hold your card to the back of your phone',
+          tr('holdCardBack'),
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.headlineSmall,
         ),
         const SizedBox(height: 6),
         Text(
-          _processing
-              ? 'Reading card...'
-              : 'Keep the card still until it is read.',
+          _processing ? tr('readingCard') : tr('keepCardStill'),
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodySmall,
         ),
         if (_availability == NfcAvailability.disabled) ...[
           const SizedBox(height: 14),
-          _infoBanner(
-            'NFC is turned off. Turn it on to scan, or enter the card ID manually.',
-          ),
+          _infoBanner(tr('nfcOffScanOrManual')),
           const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: () async {
@@ -1728,7 +2031,7 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
               }
             },
             icon: const Icon(DidaIcons.gear),
-            label: const Text('Open NFC settings'),
+            label: Text(tr('openNfcSettings')),
           ),
         ],
         if (_error != null) ...[
@@ -1739,16 +2042,16 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
             OutlinedButton.icon(
               onPressed: _processing ? null : _startScan,
               icon: const Icon(DidaIcons.refresh),
-              label: const Text('Try again'),
+              label: Text(tr('tryAgain')),
             ),
           ],
         ],
         const SizedBox(height: 16),
         TextField(
           controller: _nickname,
-          decoration: const InputDecoration(
-            labelText: 'Nickname (optional)',
-            prefixIcon: Icon(DidaIcons.card),
+          decoration: InputDecoration(
+            labelText: tr('nicknameOptional'),
+            prefixIcon: const Icon(DidaIcons.card),
           ),
         ),
         const SizedBox(height: 8),
@@ -1761,7 +2064,7 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
                     _error = null;
                   });
                 },
-          child: const Text('Enter ID manually'),
+          child: Text(tr('enterIdManually')),
         ),
       ],
     );
@@ -1893,15 +2196,11 @@ class _PhonePayPageState extends State<PhonePayPage>
     } catch (e) {
       if (!mounted) return;
       if (silent) {
-        setState(
-          () => _refreshError = 'Could not refresh the pass. Tap to try again.',
-        );
+        setState(() => _refreshError = tr('refreshPassFailed'));
       } else {
         setState(() {
           _loading = false;
-          _error = e is ApiException
-              ? e.message
-              : 'Could not start phone payment. Check your connection.';
+          _error = e is ApiException ? e.toString() : tr('startPhonePayFailed');
         });
       }
     } finally {
@@ -1922,7 +2221,7 @@ class _PhonePayPageState extends State<PhonePayPage>
         timer.cancel();
         setState(() {
           _secondsLeft = 0;
-          _error = 'This pass expired. Tap to create a new one.';
+          _error = tr('passExpired');
         });
         unawaited(_clearNativeToken());
         return;
@@ -1960,12 +2259,12 @@ class _PhonePayPageState extends State<PhonePayPage>
         child: Column(
           children: [
             AppTopBar(
-              title: 'Pay with phone',
-              subtitle: 'One-tap NFC fare payment',
+              title: tr('payWithPhone'),
+              subtitle: tr('oneTapNfc'),
               leading: CircleIconButton(
                 icon: DidaIcons.arrowLeft,
                 onTap: () => Navigator.of(context).pop(),
-                tooltip: 'Back',
+                tooltip: tr('back'),
               ),
             ),
             Expanded(
@@ -2032,13 +2331,13 @@ class _PhonePayPageState extends State<PhonePayPage>
         ),
         const SizedBox(height: 8),
         Text(
-          "Hold your phone near the driver's phone",
+          tr('holdPhoneNearDriver'),
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.headlineSmall,
         ),
         const SizedBox(height: 6),
         Text(
-          'Keep this screen open until the driver confirms your fare.',
+          tr('keepScreenOpen'),
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodySmall,
         ),
@@ -2063,7 +2362,7 @@ class _PhonePayPageState extends State<PhonePayPage>
                 ),
                 const SizedBox(width: 7),
                 Text(
-                  'PASS ACTIVE · $_countdown',
+                  '${tr('passActive')} · $_countdown',
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: DidaColors.accent,
                     fontWeight: FontWeight.w700,
@@ -2085,7 +2384,7 @@ class _PhonePayPageState extends State<PhonePayPage>
           ),
           TextButton(
             onPressed: () => _requestToken(silent: true),
-            child: const Text('Retry refresh'),
+            child: Text(tr('retryRefresh')),
           ),
         ],
         const SizedBox(height: 18),
@@ -2102,8 +2401,7 @@ class _PhonePayPageState extends State<PhonePayPage>
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'This pass can be used once. It refreshes automatically while this screen is open. '
-                  'If the driver cannot read it, move your phone slowly over the back of the reader.',
+                  tr('passInfo'),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
@@ -2113,7 +2411,7 @@ class _PhonePayPageState extends State<PhonePayPage>
         const SizedBox(height: 16),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Done'),
+          child: Text(tr('done')),
         ),
       ],
     );
@@ -2145,25 +2443,25 @@ class _PhonePayPageState extends State<PhonePayPage>
             ),
             const SizedBox(height: 18),
             Text(
-              'Pass not active',
+              tr('passNotActive'),
               style: Theme.of(context).textTheme.headlineSmall,
             ),
             const SizedBox(height: 8),
             Text(
-              _error ?? 'Create a new pass to pay.',
+              _error ?? tr('createNewPassToPay'),
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 20),
             PrimaryButton(
-              label: 'Create a new pass',
+              label: tr('createNewPass'),
               icon: DidaIcons.refresh,
               onPressed: () => _requestToken(),
             ),
             const SizedBox(height: 6),
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Done'),
+              child: Text(tr('done')),
             ),
           ],
         ),
