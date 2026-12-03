@@ -10,6 +10,8 @@ import 'package:nfc_manager/nfc_manager.dart';
 import 'package:nfc_manager/nfc_manager_android.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'onboarding.dart';
+
 const configuredApiUrl = String.fromEnvironment('API_URL');
 String get apiBaseUrl => configuredApiUrl.isNotEmpty
     ? configuredApiUrl
@@ -174,6 +176,7 @@ class _PassengerHomeState extends State<PassengerHome> {
   String? token;
   Map<String, dynamic>? user;
   bool loading = true;
+  bool showIntro = false;
 
   @override
   void initState() {
@@ -183,13 +186,22 @@ class _PassengerHomeState extends State<PassengerHome> {
 
   Future<void> _restore() async {
     final prefs = await SharedPreferences.getInstance();
+    final savedToken = prefs.getString('token');
+    final introSeen = prefs.getBool('intro_seen') ?? false;
     setState(() {
-      token = prefs.getString('token');
+      token = savedToken;
       user = prefs.getString('user') == null
           ? null
           : jsonDecode(prefs.getString('user')!);
+      showIntro = savedToken == null && !introSeen;
       loading = false;
     });
+  }
+
+  Future<void> _finishIntro() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('intro_seen', true);
+    if (mounted) setState(() => showIntro = false);
   }
 
   Future<void> _auth(String path, Map<String, dynamic> body) async {
@@ -205,7 +217,8 @@ class _PassengerHomeState extends State<PassengerHome> {
 
   Future<void> _logout() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
+    await prefs.remove('token');
+    await prefs.remove('user');
     setState(() {
       token = null;
       user = null;
@@ -216,6 +229,9 @@ class _PassengerHomeState extends State<PassengerHome> {
   Widget build(BuildContext context) {
     if (loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (showIntro) {
+      return PassengerIntro(onDone: _finishIntro);
     }
     return token == null
         ? AuthPage(onAuth: _auth)
