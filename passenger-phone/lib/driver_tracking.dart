@@ -340,134 +340,195 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: FlutterMap(
-            mapController: _mapController,
-            options: MapOptions(
-              initialCenter: _center,
-              initialZoom: _zoom,
-              onMapEvent: (event) {
-                if (event.source == MapEventSource.dragStart ||
-                    event.source == MapEventSource.multiFingerGestureStart ||
-                    event.source == MapEventSource.scrollWheel) {
-                  if (_follow) setState(() => _follow = false);
-                }
-              },
-            ),
-            children: [
-              TileLayer(
-                urlTemplate: kTileUrlTemplate,
-                subdomains: const <String>['a', 'b', 'c'],
-                userAgentPackageName: 'com.dida.passenger_phone',
+    return Scaffold(
+      backgroundColor: DidaColors.background,
+      body: SafeArea(
+        top: false,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: FlutterMap(
+                mapController: _mapController,
+                options: MapOptions(
+                  initialCenter: _center,
+                  initialZoom: _zoom,
+                  onMapEvent: (event) {
+                    if (event.source == MapEventSource.dragStart ||
+                        event.source ==
+                            MapEventSource.multiFingerGestureStart ||
+                        event.source == MapEventSource.scrollWheel) {
+                      if (_follow) setState(() => _follow = false);
+                    }
+                  },
+                ),
+                children: [
+                  TileLayer(
+                    urlTemplate: kTileUrlTemplate,
+                    subdomains: const <String>['a', 'b', 'c'],
+                    userAgentPackageName: 'com.dida.passenger_phone',
+                  ),
+                  MarkerLayer(
+                    markers: [
+                      for (final driver in _drivers)
+                        Marker(
+                          key: ValueKey(driver.id),
+                          point:
+                              _animated[driver.id] ??
+                              LatLng(driver.latitude, driver.longitude),
+                          width: 46,
+                          height: 46,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _selectDriver(driver),
+                            child: _busMarker(
+                              selected: _selected?.id == driver.id,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ),
-              MarkerLayer(
-                markers: [
-                  for (final driver in _drivers)
-                    Marker(
-                      key: ValueKey(driver.id),
-                      point:
-                          _animated[driver.id] ??
-                          LatLng(driver.latitude, driver.longitude),
-                      width: 46,
-                      height: 46,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _selectDriver(driver),
-                        child: _busMarker(selected: _selected?.id == driver.id),
+            ),
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 12,
+              left: 16,
+              right: 16,
+              child: Row(
+                children: [
+                  CircleIconButton(
+                    icon: Icons.arrow_back,
+                    onTap: () => Navigator.of(context).maybePop(),
+                    tooltip: tr('back'),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: DidaColors.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: DidaColors.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            DidaIcons.mapPin,
+                            size: 18,
+                            color: DidaColors.accent,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              tr('liveTracking'),
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                          ),
+                          Text(
+                            '${_drivers.length}',
+                            style: Theme.of(context).textTheme.labelLarge
+                                ?.copyWith(
+                                  color: DidaColors.accent,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                        ],
                       ),
                     ),
+                  ),
                 ],
               ),
-            ],
-          ),
-        ),
-        if (_loading)
-          const Positioned.fill(
-            child: Center(
-              child: CircularProgressIndicator(color: DidaColors.accent),
             ),
-          ),
-        if (_error != null)
-          Positioned.fill(
-            child: Center(
-              child: AppCard(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(tr('errorGeneric'), textAlign: TextAlign.center),
-                    const SizedBox(height: 8),
-                    TextButton.icon(
-                      onPressed: _refresh,
-                      icon: const Icon(Icons.refresh),
-                      label: Text(tr('tryAgain')),
-                    ),
-                  ],
+            if (_loading)
+              const Positioned.fill(
+                child: Center(
+                  child: CircularProgressIndicator(color: DidaColors.accent),
                 ),
               ),
-            ),
-          ),
-        if (!_loading && _error == null && _drivers.isEmpty)
-          Positioned.fill(
-            child: Center(
+            if (_error != null)
+              Positioned.fill(
+                child: Center(
+                  child: AppCard(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(tr('errorGeneric'), textAlign: TextAlign.center),
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: _refresh,
+                          icon: const Icon(Icons.refresh),
+                          label: Text(tr('tryAgain')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            if (!_loading && _error == null && _drivers.isEmpty)
+              Positioned.fill(
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        DidaIcons.bus,
+                        size: 46,
+                        color: DidaColors.textSecondary,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        tr('noDriversOnline'),
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        tr('driversShowHere'),
+                        style: Theme.of(context).textTheme.bodySmall,
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (_selected != null)
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: _driverCard(_selected!),
+              ),
+            Positioned(
+              bottom: 18,
+              right: 18,
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Icon(
-                    DidaIcons.bus,
-                    size: 46,
-                    color: DidaColors.textSecondary,
+                  FloatingActionButton.small(
+                    heroTag: 'driver_tracking_recenter',
+                    backgroundColor: DidaColors.surface2,
+                    foregroundColor: DidaColors.accent,
+                    onPressed: _recenterOnMe,
+                    tooltip: tr('recenterOnMe'),
+                    child: const Icon(Icons.my_location),
                   ),
-                  const SizedBox(height: 12),
-                  Text(
-                    tr('noDriversOnline'),
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    tr('driversShowHere'),
-                    style: Theme.of(context).textTheme.bodySmall,
-                    textAlign: TextAlign.center,
+                  const SizedBox(height: 8),
+                  FloatingActionButton.small(
+                    heroTag: 'driver_tracking_refresh',
+                    backgroundColor: DidaColors.surface2,
+                    foregroundColor: DidaColors.accent,
+                    onPressed: _refresh,
+                    tooltip: tr('refresh'),
+                    child: const Icon(Icons.refresh),
                   ),
                 ],
               ),
             ),
-          ),
-        if (_selected != null)
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: _driverCard(_selected!),
-          ),
-        Positioned(
-          bottom: 18,
-          right: 18,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              FloatingActionButton.small(
-                heroTag: 'driver_tracking_recenter',
-                backgroundColor: DidaColors.surface2,
-                foregroundColor: DidaColors.accent,
-                onPressed: _recenterOnMe,
-                tooltip: tr('recenterOnMe'),
-                child: const Icon(Icons.my_location),
-              ),
-              const SizedBox(height: 8),
-              FloatingActionButton.small(
-                heroTag: 'driver_tracking_refresh',
-                backgroundColor: DidaColors.surface2,
-                foregroundColor: DidaColors.accent,
-                onPressed: _refresh,
-                tooltip: tr('refresh'),
-                child: const Icon(Icons.refresh),
-              ),
-            ],
-          ),
+          ],
         ),
-      ],
+      ),
     );
   }
 
