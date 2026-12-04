@@ -500,8 +500,8 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
                 child: _driverCard(_selected!),
               ),
             Positioned(
-              bottom: 18,
-              right: 18,
+              top: MediaQuery.of(context).padding.top + 76,
+              right: 16,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.end,
