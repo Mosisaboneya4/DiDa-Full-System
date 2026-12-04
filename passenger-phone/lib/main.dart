@@ -534,7 +534,8 @@ class PassengerDashboard extends StatefulWidget {
   State<PassengerDashboard> createState() => _PassengerDashboardState();
 }
 
-class _PassengerDashboardState extends State<PassengerDashboard> {
+class _PassengerDashboardState extends State<PassengerDashboard>
+    with WidgetsBindingObserver {
   int tab = 0;
   double balance = 0;
   List<dynamic> cards = [];
@@ -542,14 +543,34 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
   List<dynamic> transactions = [];
   List<OnlineDriver> _onlineDrivers = const <OnlineDriver>[];
   NfcAvailability? nfcAvailability;
+  Timer? _driverPollTimer;
+  int _driverRequestId = 0;
   late Map<String, dynamic> _user = Map<String, dynamic>.from(widget.user);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
     _loadProfile();
     _checkNfc();
+    _driverPollTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted) unawaited(_loadOnlineDrivers());
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _driverPollTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_loadOnlineDrivers());
+    }
   }
 
   Future<void> _loadProfile() async {
@@ -609,21 +630,27 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
   }
 
   Future<void> _loadOnlineDrivers() async {
+    final requestId = ++_driverRequestId;
     try {
       final drivers = await DriverTrackingService.fetchOnlineDrivers(
         token: widget.token,
       );
-      if (!mounted) return;
+      if (!mounted || requestId != _driverRequestId) return;
       setState(() => _onlineDrivers = drivers);
     } catch (_) {
-      if (mounted) setState(() => _onlineDrivers = const <OnlineDriver>[]);
+      if (!mounted || requestId != _driverRequestId) return;
+      setState(() => _onlineDrivers = const <OnlineDriver>[]);
     }
   }
 
-  Future<void> _openTracking() async {
+  Future<void> _openTracking([String? driverId]) async {
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => DriverTrackingMap(token: widget.token)),
+      MaterialPageRoute(
+        builder: (_) =>
+            DriverTrackingMap(token: widget.token, followDriverId: driverId),
+      ),
     );
+    if (mounted) await _loadOnlineDrivers();
   }
 
   Future<void> _checkNfc() async {
@@ -830,8 +857,8 @@ class _HomeView extends StatelessWidget {
     required this.onViewTrips,
     required this.onOpenNotifications,
     required this.onMessage,
+    required this.onOpenTracking,
     this.onlineDrivers = const <OnlineDriver>[],
-    this.onOpenTracking,
   });
 
   final Map<String, dynamic> user;
@@ -848,7 +875,7 @@ class _HomeView extends StatelessWidget {
   final VoidCallback onOpenNotifications;
   final void Function(Object) onMessage;
   final List<OnlineDriver> onlineDrivers;
-  final VoidCallback? onOpenTracking;
+  final void Function([String? driverId]) onOpenTracking;
 
   @override
   Widget build(BuildContext context) {
@@ -866,10 +893,21 @@ class _HomeView extends StatelessWidget {
         children: [
           AppTopBar(
             title: tr('home'),
-            trailing: CircleIconButton(
-              icon: DidaIcons.bell,
-              onTap: onOpenNotifications,
-              tooltip: tr('notifications'),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircleIconButton(
+                  icon: DidaIcons.mapPin,
+                  onTap: () => onOpenTracking(),
+                  tooltip: tr('liveTracking'),
+                ),
+                const SizedBox(width: 8),
+                CircleIconButton(
+                  icon: DidaIcons.bell,
+                  onTap: onOpenNotifications,
+                  tooltip: tr('notifications'),
+                ),
+              ],
             ),
           ),
           Padding(
@@ -909,46 +947,66 @@ class _HomeView extends StatelessWidget {
                       ),
                   ],
                 ),
-                if (onlineDrivers.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  AppCard(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              DidaIcons.mapPin,
-                              size: 18,
+                const SizedBox(height: 16),
+                AppCard(
+                  padding: const EdgeInsets.all(18),
+                  onTap: () => onOpenTracking(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            DidaIcons.mapPin,
+                            size: 18,
+                            color: DidaColors.accent,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              tr('liveTracking'),
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                          if (onlineDrivers.isNotEmpty)
+                            PillBadge(
+                              label: '${onlineDrivers.length} ${tr('live')}',
                               color: DidaColors.accent,
+                            )
+                          else
+                            Icon(
+                              Icons.chevron_right,
+                              color: DidaColors.textSecondary,
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                tr('liveTracking'),
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                            ),
-                            Text(
-                              '${onlineDrivers.length}',
-                              style: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(
-                                    color: DidaColors.accent,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        for (final driver in onlineDrivers) ...[
-                          _LiveDriverRow(driver: driver, onTap: onOpenTracking),
-                          const Divider(),
                         ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        onlineDrivers.isEmpty
+                            ? tr('noDriversOnline')
+                            : tr('tapDriverToFollow'),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      if (onlineDrivers.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        for (var i = 0; i < onlineDrivers.length; i++) ...[
+                          _LiveDriverRow(
+                            driver: onlineDrivers[i],
+                            onTap: () => onOpenTracking(onlineDrivers[i].id),
+                          ),
+                          if (i != onlineDrivers.length - 1) const Divider(),
+                        ],
+                      ] else ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          tr('openMapHint'),
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(color: DidaColors.accent),
+                        ),
                       ],
-                    ),
+                    ],
                   ),
-                ],
+                ),
                 const SizedBox(height: 16),
                 SectionHeader(
                   title: tr('recentTrips'),

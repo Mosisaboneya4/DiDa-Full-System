@@ -131,6 +131,7 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
   OnlineDriver? _selected;
   bool _follow = false;
   bool _loading = true;
+  bool _didInitialFit = false;
   String? _error;
   LatLng _center = kDefaultMapCenter;
   double _zoom = kDefaultMapZoom;
@@ -198,9 +199,29 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
         _drivers = drivers;
         _loading = false;
         _error = null;
+        final selectedId = _selected?.id;
+        if (selectedId != null) {
+          _selected = drivers
+              .where((driver) => driver.id == selectedId)
+              .firstOrNull;
+        }
+        if (_followDriverId != null) {
+          final followed = drivers
+              .where((driver) => driver.id == _followDriverId)
+              .firstOrNull;
+          if (followed == null) {
+            _follow = false;
+          } else {
+            _selected = followed;
+          }
+        }
       });
       _syncMarkers(drivers);
       _syncFollow();
+      if (!_didInitialFit && !_follow && drivers.isNotEmpty) {
+        _didInitialFit = true;
+        _fitDrivers(drivers);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -248,6 +269,20 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
     _moveTo(LatLng(driver.latitude, driver.longitude), 14);
   }
 
+  void _fitDrivers(List<OnlineDriver> drivers) {
+    final points = drivers
+        .map((driver) => LatLng(driver.latitude, driver.longitude))
+        .toList();
+    if (points.isEmpty) return;
+    _mapController.fitCamera(
+      CameraFit.coordinates(
+        coordinates: points,
+        padding: const EdgeInsets.all(60),
+        maxZoom: 15,
+      ),
+    );
+  }
+
   Future<bool> _moveTo(LatLng center, double zoom) async {
     _center = center;
     _zoom = zoom;
@@ -278,24 +313,29 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
 
   void _selectDriver(OnlineDriver driver) {
     setState(() => _selected = driver);
-    if (_followDriverId == null) {
-      setState(() {
-        _followDriverId = driver.id;
-        _follow = true;
-      });
-      _moveTo(LatLng(driver.latitude, driver.longitude), 14);
-    }
+  }
+
+  void _followDriver(OnlineDriver driver) {
+    setState(() {
+      _selected = driver;
+      _followDriverId = driver.id;
+      _follow = true;
+    });
+    _moveTo(LatLng(driver.latitude, driver.longitude), 14);
   }
 
   String _timeAgoText(OnlineDriver driver) {
     final date = driver.lastLocationUpdate;
     if (date == null) return tr('updatedUnknown');
     final seconds = DateTime.now().difference(date).abs().inSeconds;
-    if (seconds < 5) return tr('justNow');
-    if (seconds < 60) return '${seconds}s ago';
-    final minutes = seconds ~/ 60;
-    if (minutes < 60) return '${minutes}min ago';
-    return '${minutes ~/ 60}hr ago';
+    final value = seconds < 5
+        ? tr('justNow')
+        : seconds < 60
+        ? '${seconds}s'
+        : seconds < 3600
+        ? '${seconds ~/ 60}min'
+        : '${seconds ~/ 3600}hr';
+    return tr('updatedAgo', {'time': value});
   }
 
   @override
@@ -309,8 +349,10 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
               initialCenter: _center,
               initialZoom: _zoom,
               onMapEvent: (event) {
-                if (event is MapEventMoveEnd) {
-                  setState(() => _follow = false);
+                if (event.source == MapEventSource.dragStart ||
+                    event.source == MapEventSource.multiFingerGestureStart ||
+                    event.source == MapEventSource.scrollWheel) {
+                  if (_follow) setState(() => _follow = false);
                 }
               },
             ),
@@ -318,6 +360,7 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
               TileLayer(
                 urlTemplate: kTileUrlTemplate,
                 subdomains: const <String>['a', 'b', 'c'],
+                userAgentPackageName: 'com.dida.passenger_phone',
               ),
               MarkerLayer(
                 markers: [
@@ -329,7 +372,11 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
                           LatLng(driver.latitude, driver.longitude),
                       width: 46,
                       height: 46,
-                      child: _busMarker(),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _selectDriver(driver),
+                        child: _busMarker(selected: _selected?.id == driver.id),
+                      ),
                     ),
                 ],
               ),
@@ -347,7 +394,18 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
             child: Center(
               child: AppCard(
                 padding: const EdgeInsets.all(20),
-                child: Text(tr('errorGeneric'), textAlign: TextAlign.center),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(tr('errorGeneric'), textAlign: TextAlign.center),
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      onPressed: _refresh,
+                      icon: const Icon(Icons.refresh),
+                      label: Text(tr('tryAgain')),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -369,7 +427,7 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    tr('ridesShowHere'),
+                    tr('driversShowHere'),
                     style: Theme.of(context).textTheme.bodySmall,
                     textAlign: TextAlign.center,
                   ),
@@ -413,14 +471,17 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
     );
   }
 
-  Widget _busMarker() {
+  Widget _busMarker({bool selected = false}) {
     return Container(
       width: 46,
       height: 46,
       decoration: BoxDecoration(
         color: DidaColors.accent,
         shape: BoxShape.circle,
-        border: Border.all(color: DidaColors.background, width: 3),
+        border: Border.all(
+          color: selected ? DidaColors.textPrimary : DidaColors.background,
+          width: selected ? 4 : 3,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.45),
@@ -453,7 +514,7 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  driver.name.isEmpty ? tr('passenger') : driver.name,
+                  driver.name.isEmpty ? tr('driverLabel') : driver.name,
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
@@ -488,18 +549,21 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
                   ),
                 ),
               ),
-              if (_follow && _followDriverId == driver.id) ...[
+              if (_follow && _followDriverId == driver.id)
                 TextButton.icon(
-                  onPressed: () => setState(() => _follow = false),
+                  onPressed: () => setState(() {
+                    _follow = false;
+                    _followDriverId = null;
+                  }),
                   icon: const Icon(Icons.navigation, size: 17),
                   label: Text(tr('stopFollow')),
+                )
+              else
+                FilledButton.icon(
+                  onPressed: () => _followDriver(driver),
+                  icon: const Icon(Icons.navigation),
+                  label: Text(tr('follow')),
                 ),
-              ],
-              FilledButton.icon(
-                onPressed: () => _selectDriver(driver),
-                icon: const Icon(Icons.navigation),
-                label: Text(tr('follow')),
-              ),
             ],
           ),
         ],

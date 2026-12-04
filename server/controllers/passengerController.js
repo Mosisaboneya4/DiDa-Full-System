@@ -131,9 +131,13 @@ exports.registerCard = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Card UID is required' });
     }
 
-    // A physical UID may only be linked to one passenger, whether active or not.
     const existingCard = await NFCCard.findOne({ cardUID });
-    if (existingCard) {
+
+    // An active card can only belong to one passenger. A card that was
+    // removed (soft-deactivated) can be registered again by whoever is
+    // physically holding it; reactivate the same record so the unique card
+    // UID constraint stays intact.
+    if (existingCard && existingCard.isActive !== false) {
       if (String(existingCard.passengerId) === String(passengerId)) {
         return res.status(400).json({
           success: false,
@@ -145,6 +149,16 @@ exports.registerCard = async (req, res) => {
         success: false,
         message: 'This card is already registered to another passenger'
       });
+    }
+
+    if (existingCard) {
+      existingCard.passengerId = passengerId;
+      existingCard.isActive = true;
+      existingCard.registeredAt = new Date();
+      if (nickname) existingCard.nickname = nickname;
+      await existingCard.save();
+
+      return res.status(200).json({ success: true, data: existingCard });
     }
 
     const card = await NFCCard.create({

@@ -110,12 +110,22 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun startKeepAliveService() {
-        val intent = Intent(this, DriverKeepAliveService::class.java)
+        val intent = Intent(this, DriverKeepAliveService::class.java).apply {
+            putExtra(
+                DriverKeepAliveService.EXTRA_SHARE_LOCATION,
+                hasLocationPermission()
+            )
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(intent)
         } else {
             startService(intent)
         }
+    }
+
+    private fun hasLocationPermission(): Boolean {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun requestNotificationPermissionIfNeeded() {

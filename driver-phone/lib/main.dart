@@ -711,7 +711,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   Timer? _restartTimer;
   bool _backgroundActive = false;
   Timer? _locationTimer;
-  Position? _currentPosition;
+  bool _locationSyncing = false;
 
   @override
   void initState() {
@@ -776,10 +776,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         summary = s['data'] as Map<String, dynamic>?;
         online = assignment?['isOnline'] == true;
       });
-      await _syncBackgroundMode();
       if (online) {
         await _startLocationTracking();
-      } else {
+      }
+      await _syncBackgroundMode();
+      if (!online) {
         await _stopLocationTracking();
       }
     } catch (e) {
@@ -1071,16 +1072,18 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   Future<void> _status() async {
     setState(() => busy = true);
     try {
+      final goingOnline = !online;
       await Api.request(
         'POST',
-        online ? '/api/driver/go-offline' : '/api/driver/go-online',
+        goingOnline ? '/api/driver/go-online' : '/api/driver/go-offline',
         token: widget.token,
       );
-      setState(() => online = !online);
-      await _syncBackgroundMode();
-      if (online) {
+      setState(() => online = goingOnline);
+      if (goingOnline) {
         await _startLocationTracking();
-      } else {
+      }
+      await _syncBackgroundMode();
+      if (!goingOnline) {
         await _stopLocationTracking();
       }
     } catch (e) {
@@ -1090,10 +1093,25 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     }
   }
 
+  Future<bool> _ensureLocationPermission() async {
+    if (!await Geolocator.isLocationServiceEnabled()) return false;
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    return permission == LocationPermission.whileInUse ||
+        permission == LocationPermission.always;
+  }
+
   Future<void> _startLocationTracking() async {
-    if (_locationTimer != null) return;
+    final granted = await _ensureLocationPermission();
+    if (granted) {
+      // Upgrade the keep-alive service so the heartbeat keeps running while
+      // the app is backgrounded or the screen is locked.
+      await DriverBackground.start();
+    }
     await _syncDriverLocation();
-    _locationTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+    _locationTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
       unawaited(_syncDriverLocation());
     });
   }
@@ -1101,35 +1119,35 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   Future<void> _stopLocationTracking() async {
     _locationTimer?.cancel();
     _locationTimer = null;
-    _currentPosition = null;
   }
 
   Future<void> _syncDriverLocation() async {
+    if (_locationSyncing) return;
+    _locationSyncing = true;
     try {
-      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-      if (!serviceEnabled) return;
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.whileInUse &&
+          permission != LocationPermission.always) {
         return;
       }
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: LocationSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: 10,
-        ),
-      );
-      final last = _currentPosition;
-      if (last != null) {
-        final moved =
-            (position.latitude - last.latitude).abs() * 111000 +
-            (position.longitude - last.longitude).abs() * 111320;
-        if (moved < 10) return;
+
+      Position? position;
+      try {
+        position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 10,
+            timeLimit: Duration(seconds: 8),
+          ),
+        );
+      } catch (_) {
+        position = await Geolocator.getLastKnownPosition();
       }
-      _currentPosition = position;
+      if (position == null) return;
+
+      // Send every heartbeat even when the bus is stationary so passengers do
+      // not hide the driver after the freshness window expires.
       await Api.request(
         'POST',
         '/api/driver/location',
@@ -1138,6 +1156,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       );
     } catch (_) {
       // Location tracking is best effort.
+    } finally {
+      _locationSyncing = false;
     }
   }
 

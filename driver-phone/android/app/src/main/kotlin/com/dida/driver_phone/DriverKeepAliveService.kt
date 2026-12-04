@@ -1,11 +1,14 @@
 package com.dida.driver_phone
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -19,6 +22,7 @@ class DriverKeepAliveService : Service() {
         const val CHANNEL_ID = "dida_driver_online"
         const val NOTIFICATION_ID = 4102
         const val ACTION_STOP = "com.dida.driver_phone.STOP_KEEPALIVE"
+        const val EXTRA_SHARE_LOCATION = "com.dida.driver_phone.EXTRA_SHARE_LOCATION"
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
@@ -43,11 +47,45 @@ class DriverKeepAliveService : Service() {
             return START_NOT_STICKY
         }
 
-        startForeground(NOTIFICATION_ID, buildNotification())
+        // Default to sharing location when the system restarts the service,
+        // but only if the driver has actually granted a location permission.
+        val shareLocation = (intent?.getBooleanExtra(EXTRA_SHARE_LOCATION, true) ?: true) &&
+            hasLocationPermission()
+        startForegroundCompat(shareLocation)
         return START_STICKY
     }
 
-    private fun buildNotification(): Notification {
+    private fun hasLocationPermission(): Boolean {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun startForegroundCompat(shareLocation: Boolean) {
+        val notification = buildNotification(shareLocation)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification)
+            return
+        }
+
+        val connectedType = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        if (shareLocation) {
+            try {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    connectedType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                )
+                return
+            } catch (_: Exception) {
+                // Fall back to the keep-alive type if location type is denied.
+            }
+        }
+        startForeground(NOTIFICATION_ID, notification, connectedType)
+    }
+
+    private fun buildNotification(shareLocation: Boolean): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -66,7 +104,13 @@ class DriverKeepAliveService : Service() {
 
         return builder
             .setContentTitle("DiDa Driver is online")
-            .setContentText("Ready for fares. Tap to return to DiDa.")
+            .setContentText(
+                if (shareLocation) {
+                    "Ready for fares. Sharing your live location."
+                } else {
+                    "Ready for fares. Tap to return to DiDa."
+                }
+            )
             .setSmallIcon(R.drawable.ic_stat_dida)
             .setColor(0xFFC8F31D.toInt())
             .setContentIntent(pendingIntent)
