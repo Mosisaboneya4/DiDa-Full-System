@@ -647,7 +647,8 @@ class _PassengerDashboardState extends State<PassengerDashboard>
       }
     } catch (_) {
       if (!mounted || requestId != _driverRequestId) return;
-      setState(() => _onlineDrivers = const <OnlineDriver>[]);
+      // Keep the last known list on a transient network error. Online drivers
+      // should only disappear when the backend stops returning them.
     }
   }
 
