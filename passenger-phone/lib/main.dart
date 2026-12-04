@@ -15,6 +15,7 @@ import 'account_screens.dart';
 import 'api.dart';
 import 'app_lock.dart';
 import 'app_settings.dart';
+import 'driver_tracking.dart';
 import 'format.dart';
 import 'l10n.dart';
 import 'onboarding.dart';
@@ -539,6 +540,7 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
   List<dynamic> cards = [];
   List<dynamic> trips = [];
   List<dynamic> transactions = [];
+  List<OnlineDriver> _onlineDrivers = const <OnlineDriver>[];
   NfcAvailability? nfcAvailability;
   late Map<String, dynamic> _user = Map<String, dynamic>.from(widget.user);
 
@@ -603,6 +605,25 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
     } catch (e) {
       _message(e);
     }
+    await _loadOnlineDrivers();
+  }
+
+  Future<void> _loadOnlineDrivers() async {
+    try {
+      final drivers = await DriverTrackingService.fetchOnlineDrivers(
+        token: widget.token,
+      );
+      if (!mounted) return;
+      setState(() => _onlineDrivers = drivers);
+    } catch (_) {
+      if (mounted) setState(() => _onlineDrivers = const <OnlineDriver>[]);
+    }
+  }
+
+  Future<void> _openTracking() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => DriverTrackingMap(token: widget.token)),
+    );
   }
 
   Future<void> _checkNfc() async {
@@ -758,6 +779,8 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
               onViewTrips: () => setState(() => tab = 1),
               onOpenNotifications: _openNotifications,
               onMessage: _message,
+              onlineDrivers: _onlineDrivers,
+              onOpenTracking: _openTracking,
             ),
             _TripsView(trips: trips, onRefresh: _load),
             _CardsView(
@@ -807,6 +830,8 @@ class _HomeView extends StatelessWidget {
     required this.onViewTrips,
     required this.onOpenNotifications,
     required this.onMessage,
+    this.onlineDrivers = const <OnlineDriver>[],
+    this.onOpenTracking,
   });
 
   final Map<String, dynamic> user;
@@ -822,6 +847,8 @@ class _HomeView extends StatelessWidget {
   final VoidCallback onViewTrips;
   final VoidCallback onOpenNotifications;
   final void Function(Object) onMessage;
+  final List<OnlineDriver> onlineDrivers;
+  final VoidCallback? onOpenTracking;
 
   @override
   Widget build(BuildContext context) {
@@ -882,6 +909,46 @@ class _HomeView extends StatelessWidget {
                       ),
                   ],
                 ),
+                if (onlineDrivers.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  AppCard(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              DidaIcons.mapPin,
+                              size: 18,
+                              color: DidaColors.accent,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                tr('liveTracking'),
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            Text(
+                              '${onlineDrivers.length}',
+                              style: Theme.of(context).textTheme.labelLarge
+                                  ?.copyWith(
+                                    color: DidaColors.accent,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        for (final driver in onlineDrivers) ...[
+                          _LiveDriverRow(driver: driver, onTap: onOpenTracking),
+                          const Divider(),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 SectionHeader(
                   title: tr('recentTrips'),
@@ -931,6 +998,61 @@ class _HomeView extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _LiveDriverRow extends StatelessWidget {
+  const _LiveDriverRow({required this.driver, required this.onTap});
+
+  final OnlineDriver driver;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: DidaColors.surface2,
+                shape: BoxShape.circle,
+                border: Border.all(color: DidaColors.border),
+              ),
+              child: Icon(DidaIcons.bus, size: 20, color: DidaColors.accent),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    driver.name.isEmpty ? tr('passenger') : driver.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  Text(
+                    '${tr('plate')} ${driver.plate}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Icon(Icons.navigation, size: 20, color: DidaColors.accent),
+          ],
+        ),
       ),
     );
   }

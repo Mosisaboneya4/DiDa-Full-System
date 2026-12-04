@@ -298,6 +298,18 @@ const _strings = <String, Map<String, String>>{
     'termsBody':
         'By using DiDa you agree to keep your account information accurate, protect your password, and use the service only for lawful transit payments. Fares and wallet balances are non-transferable. DiDa may suspend accounts that are used fraudulently.',
     'madeIn': 'Made for Addis Ababa',
+    // Live driver tracking
+    'liveTracking': 'Live tracking',
+    'noDriversOnline': 'No drivers online right now',
+    'follow': 'Follow',
+    'stopFollow': 'Stop follow',
+    'stale': 'Stale',
+    'live': 'Live',
+    'plate': 'Plate',
+    'updatedAgo': 'Updated {time}',
+    'updatedUnknown': 'Updated recently',
+    'justNow': 'Just now',
+    'recenterOnMe': 'Recenter on me',
   },
   'am': {
     // Shared
@@ -559,5 +571,17 @@ const _strings = <String, Map<String, String>>{
     'termsBody':
         'ዲዳን በመጠቀም የመለያ መረጃዎን ትክክል ለማድረግ፣ የይለፍ ቃልዎን ለመጠበቅ እና አገልግሎቱን ለሕጋዊ የመጓጓዣ ክፍያ ብቻ ለመጠቀም ተስማምተዋል። ተመኖች እና የኪስ ቦርሳ ቀሪ ሂሳብ ሊተላለፍ አይችልም። ዲዳ በማጭበርበር የሚጠቀሙ መለያዎችን ሊያግድ ይችላል።',
     'madeIn': 'ለአዲስ አበባ የተሰራ',
+    // Live driver tracking
+    'liveTracking': 'የእውነተኛ ክታ',
+    'noDriversOnline': 'አቪዬሽን አልተሰራም',
+    'follow': 'አቀፍ',
+    'stopFollow': 'አቀፍ ማቆም',
+    'stale': 'የቀድሞ',
+    'live': 'እውነታዊ',
+    'plate': 'መኪና ቁጥር',
+    'updatedAgo': 'Updated {time}',
+    'updatedUnknown': 'Updated recently',
+    'justNow': 'አሁን',
+    'recenterOnMe': 'ራሴን ላይ መግባት',
   },
 };

@@ -46,6 +46,7 @@ const operatorRoutes = require('./routes/operator');
 const authorityRoutes = require('./routes/authority');
 const passengerRoutes = require('./routes/passenger');
 const driverRoutes = require('./routes/driver');
+const driversRoutes = require('./routes/drivers');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
@@ -53,6 +54,7 @@ app.use('/api/operator', operatorRoutes);
 app.use('/api/authority', authorityRoutes);
 app.use('/api/passenger', passengerRoutes);
 app.use('/api/driver', driverRoutes);
+app.use('/api/drivers', driversRoutes);
 
 const errorHandler = require('./middleware/errorHandler');
 app.use(errorHandler);

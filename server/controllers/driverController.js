@@ -446,3 +446,49 @@ exports.getAssignedRoute = async (req, res) => {
     res.status(500).json({ success: false, message: error.message });
   }
 };
+
+// List currently online drivers with their live location for the passenger
+// live-tracking map. Only online drivers with a valid location are returned.
+exports.getOnlineDrivers = async (req, res) => {
+  try {
+    const drivers = await Driver.find({ isOnline: true })
+      .populate({
+        path: 'assignedBusId',
+        populate: { path: 'assignedRouteId', select: 'routeName startStop endStop fareAmount' }
+      })
+      .lean();
+
+    const onlineDrivers = drivers
+      .map((driver) => {
+        const bus = driver.assignedBusId;
+        const route = bus?.assignedRouteId;
+        const location = driver.location || {};
+        const latitude = Number(location.latitude);
+        const longitude = Number(location.longitude);
+
+        return {
+          id: driver._id ? driver._id.toString() : String(driver.userId || ''),
+          name: driver.fullName || '',
+          plate: bus?.plateNumber || '',
+          routeName: route?.routeName || '',
+          fareAmount: Number(route?.fareAmount || 0),
+          latitude,
+          longitude,
+          lastLocationUpdate: driver.lastLocationUpdate || null,
+          isOnline: true
+        };
+      })
+      .filter(
+        (driver) =>
+          driver.isOnline &&
+          Number.isFinite(driver.latitude) &&
+          Number.isFinite(driver.longitude) &&
+          driver.latitude !== 0 &&
+          driver.longitude !== 0
+      );
+
+    res.json({ success: true, data: onlineDrivers });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};

@@ -5,6 +5,7 @@ import 'package:dida_ui/dida_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:nfc_manager/nfc_manager.dart';
 import 'package:nfc_manager/nfc_manager_android.dart';
@@ -709,6 +710,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   String? _readerMessage;
   Timer? _restartTimer;
   bool _backgroundActive = false;
+  Timer? _locationTimer;
+  Position? _currentPosition;
 
   @override
   void initState() {
@@ -727,6 +730,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     unawaited(stopNfcSession());
     unawaited(DriverBackground.stop());
     unawaited(DriverBackground.setScreenAwake(false));
+    unawaited(_stopLocationTracking());
     super.dispose();
   }
 
@@ -736,6 +740,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       // Keep the reader session alive while the app is in the background so a
       // tap can still be processed.
       return;
+    }
+    if (state == AppLifecycleState.resumed) {
+      if (online) {
+        unawaited(_startLocationTracking());
+      }
     }
     if (state == AppLifecycleState.resumed && _result == null && !_processing) {
       if (nfcAvailability == NfcAvailability.enabled &&
@@ -768,6 +777,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         online = assignment?['isOnline'] == true;
       });
       await _syncBackgroundMode();
+      if (online) {
+        await _startLocationTracking();
+      } else {
+        await _stopLocationTracking();
+      }
     } catch (e) {
       _showMessage(e);
     }
@@ -1064,10 +1078,66 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       );
       setState(() => online = !online);
       await _syncBackgroundMode();
+      if (online) {
+        await _startLocationTracking();
+      } else {
+        await _stopLocationTracking();
+      }
     } catch (e) {
       _showMessage(e);
     } finally {
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _startLocationTracking() async {
+    if (_locationTimer != null) return;
+    await _syncDriverLocation();
+    _locationTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      unawaited(_syncDriverLocation());
+    });
+  }
+
+  Future<void> _stopLocationTracking() async {
+    _locationTimer?.cancel();
+    _locationTimer = null;
+    _currentPosition = null;
+  }
+
+  Future<void> _syncDriverLocation() async {
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) return;
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        return;
+      }
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: LocationSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 10,
+        ),
+      );
+      final last = _currentPosition;
+      if (last != null) {
+        final moved =
+            (position.latitude - last.latitude).abs() * 111000 +
+            (position.longitude - last.longitude).abs() * 111320;
+        if (moved < 10) return;
+      }
+      _currentPosition = position;
+      await Api.request(
+        'POST',
+        '/api/driver/location',
+        token: widget.token,
+        body: {'latitude': position.latitude, 'longitude': position.longitude},
+      );
+    } catch (_) {
+      // Location tracking is best effort.
     }
   }
 
