@@ -314,6 +314,13 @@ const _strings = <String, Map<String, String>>{
     'openMapHint': 'Tap to open the live map',
     'tapDriverToFollow': 'Tap a driver to follow on the map',
     'driversShowHere': 'Online buses will appear here.',
+    'distanceMeters': '{distance} m',
+    'distanceKilometers': '{distance} km',
+    'fromYou': 'from you',
+    'enableLocationForDistance': 'Turn on location to see how far each bus is',
+    'locationOffMap': 'Turn on location to see yourself on the map',
+    'locationPermissionNeeded':
+        'Allow location access to see yourself on the map',
   },
   'am': {
     // Shared
@@ -591,5 +598,12 @@ const _strings = <String, Map<String, String>>{
     'openMapHint': 'የቀጥታ ካርታውን ለመክፈት ይንኩ',
     'tapDriverToFollow': 'በካርታው ላይ ለመከተል አሽከርካሪውን ይንኩ',
     'driversShowHere': 'በመስመር ላይ ያሉ አውቶቡሶች እዚህ ይታያሉ።',
+    'distanceMeters': '{distance} ሜ',
+    'distanceKilometers': '{distance} ኪሜ',
+    'fromYou': 'ከእርስዎ',
+    'enableLocationForDistance':
+        'እያንዳንዱ አውቶቡስ ምን ያህል ርቀት ላይ እንደሆነ ለማየት ቦታን ያብሩ',
+    'locationOffMap': 'ራስዎን በካርታው ላይ ለማየት ቦታን ያብሩ',
+    'locationPermissionNeeded': 'ራስዎን በካርታው ላይ ለማየት የቦታ ፈቃድ ይስጡ',
   },
 };

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:nfc_manager/nfc_manager.dart';
 import 'package:nfc_manager/nfc_manager_android.dart';
@@ -545,6 +546,9 @@ class _PassengerDashboardState extends State<PassengerDashboard>
   NfcAvailability? nfcAvailability;
   Timer? _driverPollTimer;
   int _driverRequestId = 0;
+  Position? _myPosition;
+  bool _locationPrompted = false;
+  bool _locationQuerying = false;
   late Map<String, dynamic> _user = Map<String, dynamic>.from(widget.user);
 
   @override
@@ -570,6 +574,7 @@ class _PassengerDashboardState extends State<PassengerDashboard>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_loadOnlineDrivers());
+      unawaited(_refreshMyLocation());
     }
   }
 
@@ -637,9 +642,28 @@ class _PassengerDashboardState extends State<PassengerDashboard>
       );
       if (!mounted || requestId != _driverRequestId) return;
       setState(() => _onlineDrivers = drivers);
+      if (drivers.isNotEmpty) {
+        unawaited(_refreshMyLocation());
+      }
     } catch (_) {
       if (!mounted || requestId != _driverRequestId) return;
       setState(() => _onlineDrivers = const <OnlineDriver>[]);
+    }
+  }
+
+  Future<void> _refreshMyLocation() async {
+    if (_locationQuerying) return;
+    _locationQuerying = true;
+    final requestPermission = !_locationPrompted;
+    _locationPrompted = true;
+    try {
+      final position = await getPassengerPosition(
+        requestPermission: requestPermission,
+      );
+      if (!mounted || position == null) return;
+      setState(() => _myPosition = position);
+    } finally {
+      _locationQuerying = false;
     }
   }
 
@@ -807,6 +831,7 @@ class _PassengerDashboardState extends State<PassengerDashboard>
               onOpenNotifications: _openNotifications,
               onMessage: _message,
               onlineDrivers: _onlineDrivers,
+              myLocation: _myPosition,
               onOpenTracking: _openTracking,
             ),
             _TripsView(trips: trips, onRefresh: _load),
@@ -859,6 +884,7 @@ class _HomeView extends StatelessWidget {
     required this.onMessage,
     required this.onOpenTracking,
     this.onlineDrivers = const <OnlineDriver>[],
+    this.myLocation,
   });
 
   final Map<String, dynamic> user;
@@ -875,6 +901,7 @@ class _HomeView extends StatelessWidget {
   final VoidCallback onOpenNotifications;
   final void Function(Object) onMessage;
   final List<OnlineDriver> onlineDrivers;
+  final Position? myLocation;
   final void Function([String? driverId]) onOpenTracking;
 
   @override
@@ -882,6 +909,7 @@ class _HomeView extends StatelessWidget {
     final card = cards.isEmpty ? null : cards.first;
     final nickname = card?['nickname']?.toString() ?? '';
     final uid = card?['cardUID']?.toString() ?? '';
+    final me = myLocation;
 
     return RefreshIndicator(
       onRefresh: onRefresh,
@@ -987,11 +1015,40 @@ class _HomeView extends StatelessWidget {
                             : tr('tapDriverToFollow'),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
+                      if (onlineDrivers.isNotEmpty && me == null) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.location_off,
+                              size: 14,
+                              color: DidaColors.textSecondary,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                tr('enableLocationForDistance'),
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(color: DidaColors.textSecondary),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                       if (onlineDrivers.isNotEmpty) ...[
                         const SizedBox(height: 12),
                         for (var i = 0; i < onlineDrivers.length; i++) ...[
                           _LiveDriverRow(
                             driver: onlineDrivers[i],
+                            distanceMeters: me == null
+                                ? null
+                                : Geolocator.distanceBetween(
+                                    me.latitude,
+                                    me.longitude,
+                                    onlineDrivers[i].latitude,
+                                    onlineDrivers[i].longitude,
+                                  ),
                             onTap: () => onOpenTracking(onlineDrivers[i].id),
                           ),
                           if (i != onlineDrivers.length - 1) const Divider(),
@@ -1062,10 +1119,15 @@ class _HomeView extends StatelessWidget {
 }
 
 class _LiveDriverRow extends StatelessWidget {
-  const _LiveDriverRow({required this.driver, required this.onTap});
+  const _LiveDriverRow({
+    required this.driver,
+    required this.onTap,
+    this.distanceMeters,
+  });
 
   final OnlineDriver driver;
   final VoidCallback? onTap;
+  final double? distanceMeters;
 
   @override
   Widget build(BuildContext context) {
@@ -1092,11 +1154,29 @@ class _LiveDriverRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    driver.name.isEmpty ? tr('passenger') : driver.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          driver.name.isEmpty ? tr('passenger') : driver.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      ),
+                      if (distanceMeters != null) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          formatDistance(distanceMeters!),
+                          maxLines: 1,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: DidaColors.accent,
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                      ],
+                    ],
                   ),
                   Text(
                     '${tr('plate')} ${driver.plate}',

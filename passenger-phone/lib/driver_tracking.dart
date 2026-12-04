@@ -9,12 +9,17 @@ import 'package:latlong2/latlong.dart';
 import 'api.dart';
 import 'l10n.dart';
 
-/// How long a driver's location is considered fresh before it is hidden
-/// from the live map.
+/// Age after which a driver's last position update is flagged in the detail
+/// card. Online drivers stay visible regardless of this value: only the
+/// backend's online flag controls whether they are listed at all.
 const Duration kDriverStaleAfter = Duration(seconds: 45);
 
 /// How often the passenger app refreshes the online-driver list.
 const Duration kDriverPollInterval = Duration(seconds: 8);
+
+/// Blue used for the passenger's own position marker, distinct from the
+/// accent-coloured bus markers.
+const Color kMyLocationColor = Color(0xFF4C8DFF);
 
 /// Marker/camera animation duration for smooth movement between updates.
 const Duration kDriverMarkerAnimation = Duration(milliseconds: 450);
@@ -27,6 +32,51 @@ const double kDefaultMapZoom = 13.0;
 /// (MapTiler, Stadia, etc.) without touching the map UI.
 const String kTileUrlTemplate =
     'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
+/// Best-effort current passenger position used by the distance labels and the
+/// "my location" marker. Permission is only requested when [requestPermission]
+/// is true and Android still allows the prompt.
+Future<Position?> getPassengerPosition({bool requestPermission = false}) async {
+  try {
+    if (!await Geolocator.isLocationServiceEnabled()) return null;
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied && requestPermission) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission != LocationPermission.whileInUse &&
+        permission != LocationPermission.always) {
+      return null;
+    }
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 8),
+        ),
+      );
+    } catch (_) {
+      return await Geolocator.getLastKnownPosition();
+    }
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Formats a distance in metres for the driver list and detail card.
+String formatDistance(double meters) {
+  if (!meters.isFinite || meters < 0) return '';
+  if (meters < 1000) {
+    final value = meters < 10
+        ? meters.toStringAsFixed(1)
+        : meters.round().toString();
+    return tr('distanceMeters', {'distance': value});
+  }
+  final kilometres = meters / 1000;
+  final value = kilometres >= 10
+      ? kilometres.round().toString()
+      : kilometres.toStringAsFixed(1);
+  return tr('distanceKilometers', {'distance': value});
+}
 
 /// A driver that is currently online and reporting a live location.
 class OnlineDriver {
@@ -92,7 +142,6 @@ class DriverTrackingService {
               OnlineDriver.fromJson(Map<String, dynamic>.from(entry as Map)),
         )
         .where((driver) => driver.latitude != 0 && driver.longitude != 0)
-        .where((driver) => !driver.isStale)
         .toList();
   }
 }
@@ -118,7 +167,7 @@ class DriverTrackingMap extends StatefulWidget {
 }
 
 class _DriverTrackingMapState extends State<DriverTrackingMap>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final MapController _mapController = MapController();
   late final AnimationController _animController = AnimationController(
     vsync: this,
@@ -131,7 +180,15 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
   OnlineDriver? _selected;
   bool _follow = false;
   bool _loading = true;
+  bool _driversLoaded = false;
   bool _didInitialFit = false;
+  bool _didFitWithLocation = false;
+  bool _userMovedMap = false;
+  Position? _myPosition;
+  StreamSubscription<Position>? _locationSub;
+  bool _locationDenied = false;
+  bool _locationServiceDisabled = false;
+  bool _startingLocation = false;
   String? _error;
   LatLng _center = kDefaultMapCenter;
   double _zoom = kDefaultMapZoom;
@@ -142,22 +199,35 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _followDriverId = widget.followDriverId;
     _follow = widget.followDriverId != null;
     _animController.addListener(_onAnimTick);
     _animController.addStatusListener(_onAnimStatus);
+    unawaited(_startMyLocation());
     _refresh();
     _pollTimer = Timer.periodic(kDriverPollInterval, (_) => _refresh());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
+    _locationSub?.cancel();
     _animController.removeListener(_onAnimTick);
     _animController.removeStatusListener(_onAnimStatus);
     _animController.dispose();
     _mapController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (_myPosition == null) {
+      unawaited(_startMyLocation(requestPermission: false));
+    }
+    unawaited(_refresh());
   }
 
   void _onAnimTick() {
@@ -197,6 +267,7 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
       if (!mounted) return;
       setState(() {
         _drivers = drivers;
+        _driversLoaded = true;
         _loading = false;
         _error = null;
         final selectedId = _selected?.id;
@@ -218,10 +289,7 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
       });
       _syncMarkers(drivers);
       _syncFollow();
-      if (!_didInitialFit && !_follow && drivers.isNotEmpty) {
-        _didInitialFit = true;
-        _fitDrivers(drivers);
-      }
+      _fitInitialView(drivers);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -269,15 +337,51 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
     _moveTo(LatLng(driver.latitude, driver.longitude), 14);
   }
 
-  void _fitDrivers(List<OnlineDriver> drivers) {
-    final points = drivers
-        .map((driver) => LatLng(driver.latitude, driver.longitude))
-        .toList();
+  void _fitInitialView(List<OnlineDriver> drivers) {
+    if (_didInitialFit || _follow) return;
+    if (_userMovedMap) {
+      _didInitialFit = true;
+      _didFitWithLocation = true;
+      return;
+    }
+    final points = _mapPoints(drivers);
     if (points.isEmpty) return;
+    _didInitialFit = true;
+    if (_myPosition != null) _didFitWithLocation = true;
+    _fitPoints(points);
+  }
+
+  void _fitWithMyLocation() {
+    if (_myPosition == null ||
+        _didFitWithLocation ||
+        !_driversLoaded ||
+        _follow ||
+        _userMovedMap) {
+      return;
+    }
+    _didFitWithLocation = true;
+    _didInitialFit = true;
+    _fitPoints(_mapPoints(_drivers));
+  }
+
+  List<LatLng> _mapPoints(List<OnlineDriver> drivers) {
+    return <LatLng>[
+      for (final driver in drivers) LatLng(driver.latitude, driver.longitude),
+      if (_myPosition != null)
+        LatLng(_myPosition!.latitude, _myPosition!.longitude),
+    ];
+  }
+
+  void _fitPoints(List<LatLng> points) {
+    if (points.isEmpty) return;
+    if (points.length == 1) {
+      unawaited(_moveTo(points.first, 15));
+      return;
+    }
     _mapController.fitCamera(
       CameraFit.coordinates(
         coordinates: points,
-        padding: const EdgeInsets.all(60),
+        padding: const EdgeInsets.fromLTRB(56, 128, 56, 190),
         maxZoom: 15,
       ),
     );
@@ -289,26 +393,105 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
     return _mapController.move(center, zoom);
   }
 
-  Future<void> _recenterOnMe() async {
+  Future<void> _startMyLocation({bool requestPermission = true}) async {
+    if (_startingLocation) return;
+    _startingLocation = true;
+    _locationDenied = false;
     try {
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        if (!mounted) return;
+        setState(() {
+          _locationServiceDisabled = true;
+          _locationDenied = true;
+        });
         return;
       }
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: LocationSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: 5,
-        ),
-      );
-      await _moveTo(LatLng(position.latitude, position.longitude), 15);
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied && requestPermission) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission != LocationPermission.whileInUse &&
+          permission != LocationPermission.always) {
+        if (!mounted) return;
+        setState(() {
+          _locationServiceDisabled = false;
+          _locationDenied = true;
+        });
+        return;
+      }
+
+      Position? lastKnown;
+      try {
+        lastKnown = await Geolocator.getLastKnownPosition();
+      } catch (_) {
+        lastKnown = null;
+      }
+      if (lastKnown != null && mounted) {
+        setState(() {
+          _myPosition = lastKnown;
+          _locationServiceDisabled = false;
+          _locationDenied = false;
+        });
+        _fitWithMyLocation();
+      }
+
+      await _locationSub?.cancel();
+      _locationSub =
+          Geolocator.getPositionStream(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              distanceFilter: 5,
+            ),
+          ).listen(
+            (position) {
+              if (!mounted) return;
+              setState(() {
+                _myPosition = position;
+                _locationServiceDisabled = false;
+                _locationDenied = false;
+              });
+              _fitWithMyLocation();
+            },
+            onError: (_) {
+              if (!mounted) return;
+              setState(() => _locationDenied = true);
+            },
+          );
     } catch (_) {
-      // Location is best effort.
+      if (!mounted) return;
+      setState(() => _locationDenied = true);
+    } finally {
+      _startingLocation = false;
     }
+  }
+
+  Future<void> _openLocationSettings() async {
+    try {
+      if (_locationServiceDisabled) {
+        await Geolocator.openLocationSettings();
+      } else {
+        await Geolocator.openAppSettings();
+      }
+    } catch (_) {
+      // Settings are best effort.
+    }
+  }
+
+  Future<void> _recenterOnMe() async {
+    if (_myPosition == null) {
+      await _startMyLocation();
+    }
+    final position = _myPosition;
+    if (position == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(tr('locationPermissionNeeded'))));
+      return;
+    }
+    await _moveTo(LatLng(position.latitude, position.longitude), 15);
   }
 
   void _selectDriver(OnlineDriver driver) {
@@ -357,6 +540,7 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
                         event.source ==
                             MapEventSource.multiFingerGestureStart ||
                         event.source == MapEventSource.scrollWheel) {
+                      _userMovedMap = true;
                       if (_follow) setState(() => _follow = false);
                     }
                   },
@@ -367,6 +551,24 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
                     subdomains: const <String>['a', 'b', 'c'],
                     userAgentPackageName: 'com.dida.passenger_phone',
                   ),
+                  if (_myPosition != null)
+                    CircleLayer(
+                      circles: [
+                        CircleMarker(
+                          point: LatLng(
+                            _myPosition!.latitude,
+                            _myPosition!.longitude,
+                          ),
+                          radius: _myPosition!.accuracy
+                              .clamp(12, 120)
+                              .toDouble(),
+                          useRadiusInMeter: true,
+                          color: kMyLocationColor.withValues(alpha: 0.12),
+                          borderColor: kMyLocationColor.withValues(alpha: 0.35),
+                          borderStrokeWidth: 1,
+                        ),
+                      ],
+                    ),
                   MarkerLayer(
                     markers: [
                       for (final driver in _drivers)
@@ -384,6 +586,17 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
                               selected: _selected?.id == driver.id,
                             ),
                           ),
+                        ),
+                      if (_myPosition != null)
+                        Marker(
+                          key: const ValueKey('passenger_location'),
+                          point: LatLng(
+                            _myPosition!.latitude,
+                            _myPosition!.longitude,
+                          ),
+                          width: 34,
+                          height: 34,
+                          child: IgnorePointer(child: _myLocationMarker()),
                         ),
                     ],
                   ),
@@ -442,6 +655,42 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
                 ],
               ),
             ),
+            if (_locationDenied && _myPosition == null)
+              Positioned(
+                top: MediaQuery.of(context).padding.top + 76,
+                left: 16,
+                right: 72,
+                child: GestureDetector(
+                  onTap: _openLocationSettings,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: DidaColors.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: DidaColors.border),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.location_off,
+                          size: 16,
+                          color: DidaColors.warning,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            tr('locationOffMap'),
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             if (_loading)
               const Positioned.fill(
                 child: Center(
@@ -556,6 +805,42 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
     );
   }
 
+  Widget _myLocationMarker() {
+    return Container(
+      decoration: BoxDecoration(
+        color: kMyLocationColor,
+        shape: BoxShape.circle,
+        border: Border.all(color: DidaColors.textPrimary, width: 3),
+        boxShadow: [
+          BoxShadow(
+            color: kMyLocationColor.withValues(alpha: 0.45),
+            blurRadius: 12,
+            spreadRadius: 2,
+          ),
+        ],
+      ),
+      alignment: Alignment.center,
+      child: Container(
+        width: 8,
+        height: 8,
+        decoration: const BoxDecoration(
+          color: DidaColors.textPrimary,
+          shape: BoxShape.circle,
+        ),
+      ),
+    );
+  }
+
+  double _distanceTo(OnlineDriver driver) {
+    final me = _myPosition!;
+    return Geolocator.distanceBetween(
+      me.latitude,
+      me.longitude,
+      driver.latitude,
+      driver.longitude,
+    );
+  }
+
   Widget _driverCard(OnlineDriver driver) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -597,6 +882,19 @@ class _DriverTrackingMapState extends State<DriverTrackingMap>
               style: Theme.of(
                 context,
               ).textTheme.bodySmall?.copyWith(color: DidaColors.textSecondary),
+            ),
+          ],
+          if (_myPosition != null) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Icon(Icons.near_me, size: 14, color: DidaColors.accent),
+                const SizedBox(width: 6),
+                Text(
+                  '${formatDistance(_distanceTo(driver))} ${tr('fromYou')}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
             ),
           ],
           const SizedBox(height: 12),
