@@ -47,7 +47,33 @@ class ApiException implements Exception {
 String errorMessage(Object error) =>
     error is ApiException ? error.toString() : tr('networkError');
 
+/// True when a JWT has passed its `exp` claim. Opaque or malformed tokens are
+/// left for the server to validate.
+bool isTokenExpired(
+  String token, {
+  Duration clockSkew = const Duration(seconds: 30),
+}) {
+  final parts = token.split('.');
+  if (parts.length != 3) return false;
+  try {
+    final payload = jsonDecode(
+      utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+    );
+    if (payload is! Map<String, dynamic>) return false;
+    final exp = payload['exp'];
+    if (exp is! num) return false;
+    final expiresAt = DateTime.fromMillisecondsSinceEpoch(exp.toInt() * 1000);
+    return DateTime.now().add(clockSkew).isAfter(expiresAt);
+  } catch (_) {
+    return false;
+  }
+}
+
 class Api {
+  /// Called with the token that was rejected when an authenticated request
+  /// returns 401. The app clears the saved session and returns to login.
+  static void Function(String token)? onSessionExpired;
+
   static Future<Map<String, dynamic>> request(
     String method,
     String path, {
@@ -80,6 +106,10 @@ class Api {
       data = jsonDecode(response.body) as Map<String, dynamic>;
     } catch (_) {
       data = <String, dynamic>{};
+    }
+
+    if (response.statusCode == 401 && token != null) {
+      onSessionExpired?.call(token);
     }
 
     if (response.statusCode >= 400) {

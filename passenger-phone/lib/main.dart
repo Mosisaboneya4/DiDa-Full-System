@@ -127,20 +127,65 @@ class _PassengerHomeState extends State<PassengerHome> {
   @override
   void initState() {
     super.initState();
+    Api.onSessionExpired = _handleSessionExpired;
     _restore();
+  }
+
+  @override
+  void dispose() {
+    Api.onSessionExpired = null;
+    super.dispose();
   }
 
   Future<void> _restore() async {
     final prefs = await SharedPreferences.getInstance();
     final savedToken = prefs.getString('token');
+    final tokenValid = savedToken != null && !isTokenExpired(savedToken);
+    if (savedToken != null && !tokenValid) {
+      await prefs.remove('token');
+      await prefs.remove('user');
+    }
     final introSeen = prefs.getBool('intro_seen') ?? false;
+    final savedUser = tokenValid ? prefs.getString('user') : null;
+    Map<String, dynamic>? userMap;
+    if (savedUser != null) {
+      try {
+        userMap = jsonDecode(savedUser) as Map<String, dynamic>;
+      } catch (_) {
+        userMap = null;
+      }
+    }
+    if (!mounted) return;
     setState(() {
-      token = savedToken;
-      user = prefs.getString('user') == null
-          ? null
-          : jsonDecode(prefs.getString('user')!);
-      showIntro = savedToken == null && !introSeen;
+      token = tokenValid ? savedToken : null;
+      user = userMap;
+      showIntro = token == null && !introSeen;
       loading = false;
+    });
+  }
+
+  /// Called by [Api] when an authenticated request is rejected. Skipping
+  /// callbacks from an older token avoids logging out a fresh session.
+  void _handleSessionExpired(String rejectedToken) {
+    if (rejectedToken != token || token == null) return;
+    unawaited(_expireSession());
+  }
+
+  Future<void> _expireSession() async {
+    if (!mounted || token == null) return;
+    setState(() {
+      token = null;
+      user = null;
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('token');
+    await prefs.remove('user');
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text(tr('sessionExpired'))));
     });
   }
 

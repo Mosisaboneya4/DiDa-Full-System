@@ -29,7 +29,33 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// True when a JWT has passed its `exp` claim. Opaque or malformed tokens are
+/// left for the server to validate.
+bool isTokenExpired(
+  String token, {
+  Duration clockSkew = const Duration(seconds: 30),
+}) {
+  final parts = token.split('.');
+  if (parts.length != 3) return false;
+  try {
+    final payload = jsonDecode(
+      utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+    );
+    if (payload is! Map<String, dynamic>) return false;
+    final exp = payload['exp'];
+    if (exp is! num) return false;
+    final expiresAt = DateTime.fromMillisecondsSinceEpoch(exp.toInt() * 1000);
+    return DateTime.now().add(clockSkew).isAfter(expiresAt);
+  } catch (_) {
+    return false;
+  }
+}
+
 class Api {
+  /// Called with the token that was rejected when an authenticated request
+  /// returns 401. The app clears the saved session and returns to login.
+  static void Function(String token)? onSessionExpired;
+
   static Future<Map<String, dynamic>> request(
     String method,
     String path, {
@@ -52,6 +78,10 @@ class Api {
       data = jsonDecode(response.body) as Map<String, dynamic>;
     } catch (_) {
       data = <String, dynamic>{};
+    }
+
+    if (response.statusCode == 401 && token != null) {
+      onSessionExpired?.call(token);
     }
 
     if (response.statusCode >= 400) {
@@ -191,7 +221,14 @@ class _DriverHomeState extends State<DriverHome> {
   @override
   void initState() {
     super.initState();
+    Api.onSessionExpired = _handleSessionExpired;
     _restore();
+  }
+
+  @override
+  void dispose() {
+    Api.onSessionExpired = null;
+    super.dispose();
   }
 
   Future<void> _restore() async {
@@ -210,15 +247,19 @@ class _DriverHomeState extends State<DriverHome> {
       }
     }
 
-    final hasSession = savedToken != null && savedUserMap != null;
+    final hasSession =
+        savedToken != null &&
+        savedUserMap != null &&
+        !isTokenExpired(savedToken);
     if (!hasSession && savedToken != null) {
       await prefs.remove(DriverPrefs.token);
+      await prefs.remove(DriverPrefs.user);
     }
 
     if (!mounted) return;
     setState(() {
       token = hasSession ? savedToken : null;
-      user = savedUserMap;
+      user = hasSession ? savedUserMap : null;
       _biometricAvailable = available;
       _biometricEnabled = biometricSaved;
       _biometricLocked = hasSession && biometricSaved;
@@ -353,6 +394,36 @@ class _DriverHomeState extends State<DriverHome> {
       _biometricLocked = false;
       _showPasswordLogin = false;
       _biometricFailed = false;
+    });
+  }
+
+  /// Called by [Api] when an authenticated request is rejected. Skipping
+  /// callbacks from an older token avoids logging out a fresh session.
+  void _handleSessionExpired(String rejectedToken) {
+    if (rejectedToken != token || token == null) return;
+    unawaited(_expireSession());
+  }
+
+  Future<void> _expireSession() async {
+    if (!mounted || token == null) return;
+    setState(() {
+      token = null;
+      user = null;
+      _biometricLocked = false;
+      _showPasswordLogin = false;
+      _biometricFailed = false;
+    });
+    await DriverBackground.stop();
+    await DriverBackground.setScreenAwake(false);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(DriverPrefs.token);
+    await prefs.remove(DriverPrefs.user);
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Session expired. Please sign in again.')),
+      );
     });
   }
 
@@ -712,6 +783,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   bool _backgroundActive = false;
   Timer? _locationTimer;
   bool _locationSyncing = false;
+  StreamSubscription<Position>? _locationStream;
+  Position? _latestPosition;
+  DateTime? _latestPositionAt;
 
   @override
   void initState() {
@@ -1109,6 +1183,23 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       // Upgrade the keep-alive service so the heartbeat keeps running while
       // the app is backgrounded or the screen is locked.
       await DriverBackground.start();
+      // A stream gives us every fix the phone produces, including a fresh fix
+      // immediately after the driver goes online. We still post on a timer so
+      // a stationary bus keeps refreshing its heartbeat.
+      _locationStream ??=
+          Geolocator.getPositionStream(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              distanceFilter: 0,
+            ),
+          ).listen(
+            (position) {
+              _latestPosition = position;
+              _latestPositionAt = DateTime.now();
+            },
+            onError: (_) {},
+            cancelOnError: false,
+          );
     }
     await _syncDriverLocation();
     _locationTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
@@ -1119,6 +1210,16 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   Future<void> _stopLocationTracking() async {
     _locationTimer?.cancel();
     _locationTimer = null;
+    final stream = _locationStream;
+    _locationStream = null;
+    await stream?.cancel();
+    _latestPosition = null;
+    _latestPositionAt = null;
+  }
+
+  bool _positionIsFresh(Position position) {
+    final age = DateTime.now().difference(position.timestamp).abs();
+    return age <= const Duration(seconds: 20);
   }
 
   Future<void> _syncDriverLocation() async {
@@ -1132,19 +1233,33 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         return;
       }
 
-      Position? position;
-      try {
-        position = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            distanceFilter: 10,
-            timeLimit: Duration(seconds: 8),
-          ),
-        );
-      } catch (_) {
-        position = await Geolocator.getLastKnownPosition();
+      var position = _latestPosition;
+      final receivedAt = _latestPositionAt;
+      final cachedIsFresh =
+          position != null &&
+          receivedAt != null &&
+          DateTime.now().difference(receivedAt) <= const Duration(seconds: 20);
+
+      if (!cachedIsFresh) {
+        try {
+          position = await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+            ),
+          ).timeout(const Duration(seconds: 8));
+        } catch (_) {
+          // Never fall back to a cached "last known" position here. Posting an
+          // old fix would stamp it with a new server time and make a stopped
+          // bus look live.
+          return;
+        }
+        if (_positionIsFresh(position)) {
+          _latestPosition = position;
+          _latestPositionAt = DateTime.now();
+        }
       }
-      if (position == null) return;
+
+      if (!_positionIsFresh(position)) return;
 
       // Send every heartbeat even when the bus is stationary so passengers do
       // not hide the driver after the freshness window expires.

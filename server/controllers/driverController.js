@@ -13,6 +13,11 @@ const mongoose = require('mongoose');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
+// A driver app posts a GPS heartbeat every 10 seconds. If those stop arriving
+// (app closed, phone lost signal, or a stale cached fix was rejected on the
+// device), stop showing that bus instead of leaving it frozen on the map.
+const DRIVER_LOCATION_MAX_AGE_MS = 60 * 1000;
+
 // Login
 exports.login = async (req, res) => {
   try {
@@ -451,7 +456,11 @@ exports.getAssignedRoute = async (req, res) => {
 // live-tracking map. Only online drivers with a valid location are returned.
 exports.getOnlineDrivers = async (req, res) => {
   try {
-    const drivers = await Driver.find({ isOnline: true })
+    const freshSince = new Date(Date.now() - DRIVER_LOCATION_MAX_AGE_MS);
+    const drivers = await Driver.find({
+      isOnline: true,
+      lastLocationUpdate: { $gte: freshSince }
+    })
       .populate({
         path: 'assignedBusId',
         populate: { path: 'assignedRouteId', select: 'routeName startStop endStop fareAmount' }
