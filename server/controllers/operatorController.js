@@ -1,5 +1,6 @@
 const Bus = require('../models/Bus');
 const Driver = require('../models/Driver');
+const User = require('../models/User');
 const Complaint = require('../models/Complaint');
 const Ticket = require('../models/Ticket');
 const Transaction = require('../models/Transaction');
@@ -58,6 +59,7 @@ const updateBus = async (req, res) => {
 const getDrivers = async (req, res) => {
   try {
     const drivers = await Driver.find()
+      .populate('userId', 'fullName email')
       .populate('assignedBusId', 'plateNumber capacity status');
     
     res.json({
@@ -345,10 +347,63 @@ const getDashboardStats = async (req, res) => {
   }
 };
 
+const createDriver = async (req, res) => {
+  try {
+    const { fullName, email, password, licenseNumber } = req.body;
+
+    if (!fullName || !email || !password || !licenseNumber) {
+      return res.status(400).json({
+        success: false,
+        message: 'Full name, email, password, and license number are required'
+      });
+    }
+    if (await User.findOne({ email })) {
+      return res.status(409).json({
+        success: false,
+        message: 'Email already registered'
+      });
+    }
+    if (await Driver.findOne({ licenseNumber })) {
+      return res.status(409).json({
+        success: false,
+        message: 'License number already registered'
+      });
+    }
+
+    const bcrypt = require('bcryptjs');
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    const user = await User.create({
+      fullName,
+      email,
+      passwordHash,
+      role: 'driver'
+    });
+    const driver = await Driver.create({
+      userId: user._id,
+      fullName,
+      licenseNumber
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Driver created successfully',
+      data: driver
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message,
+      data: null
+    });
+  }
+};
+
 module.exports = {
   getBuses,
   updateBus,
   getDrivers,
+  createDriver,
   assignDriverToBus,
   getRevenue,
   getComplaints,

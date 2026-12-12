@@ -7,6 +7,18 @@ const { getSystemConfig, updateSystemConfig } = require('../services/systemConfi
 const getUsers = async (req, res) => {
   try {
     const users = await User.find().select('-passwordHash');
+
+    // Driver accounts need their license number in the admin user list so
+    // edit forms can pre-fill the linked Driver record.
+    for (const user of users) {
+      if (user.role === 'driver') {
+        const driver = await Driver.findOne({ userId: user._id });
+        if (driver) {
+          user.licenseNumber = driver.licenseNumber;
+        }
+      }
+    }
+
     res.json({
       success: true,
       message: 'Users retrieved successfully',
@@ -21,9 +33,43 @@ const getUsers = async (req, res) => {
   }
 };
 
+const VALID_ROLES = ['admin', 'bus_operator', 'transport_authority', 'passenger', 'driver'];
+
 const createUser = async (req, res) => {
   try {
-    const { fullName, email, password, role } = req.body;
+    const { fullName, email, password, role, phone, licenseNumber } = req.body;
+
+    if (!fullName || !email || !password || !role) {
+      return res.status(400).json({
+        success: false,
+        message: 'Full name, email, password, and role are required'
+      });
+    }
+    if (!VALID_ROLES.includes(role)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid role. Allowed roles: ${VALID_ROLES.join(', ')}`
+      });
+    }
+    if (role === 'driver' && !licenseNumber) {
+      return res.status(400).json({
+        success: false,
+        message: 'License number is required for driver accounts'
+      });
+    }
+    if (await User.findOne({ email })) {
+      return res.status(409).json({
+        success: false,
+        message: 'Email already registered'
+      });
+    }
+    if (role === 'driver' && (await Driver.findOne({ licenseNumber }))) {
+      return res.status(409).json({
+        success: false,
+        message: 'License number already registered'
+      });
+    }
+
     const bcrypt = require('bcryptjs');
     const passwordHash = await bcrypt.hash(password, 10);
 
@@ -31,8 +77,19 @@ const createUser = async (req, res) => {
       fullName,
       email,
       passwordHash,
-      role
+      role,
+      phone
     });
+
+    // Driver accounts need a linked Driver document with the required
+    // license number, so they appear in the driver roster.
+    if (role === 'driver') {
+      await Driver.create({
+        userId: user._id,
+        fullName,
+        licenseNumber
+      });
+    }
 
     res.status(201).json({
       success: true,
@@ -53,6 +110,19 @@ const updateUser = async (req, res) => {
     const { id } = req.params;
     const updates = req.body;
 
+    if (updates.role && !VALID_ROLES.includes(updates.role)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid role. Allowed roles: ${VALID_ROLES.join(', ')}`
+      });
+    }
+    if (updates.role === 'driver' && !updates.licenseNumber) {
+      return res.status(400).json({
+        success: false,
+        message: 'License number is required for driver accounts'
+      });
+    }
+
     if (updates.password) {
       const bcrypt = require('bcryptjs');
       updates.passwordHash = await bcrypt.hash(updates.password, 10);
@@ -67,6 +137,23 @@ const updateUser = async (req, res) => {
         message: 'User not found',
         data: null
       });
+    }
+
+    // Keep the linked Driver record in sync with the user role.
+    if (user.role === 'driver') {
+      let driver = await Driver.findOne({ userId: user._id });
+      if (!driver) {
+        await Driver.create({
+          userId: user._id,
+          fullName: user.fullName,
+          licenseNumber: updates.licenseNumber
+        });
+      } else if (updates.licenseNumber) {
+        driver.licenseNumber = updates.licenseNumber;
+        await driver.save();
+      }
+    } else {
+      await Driver.findOneAndDelete({ userId: user._id });
     }
 
     res.json({
@@ -95,6 +182,10 @@ const deleteUser = async (req, res) => {
         data: null
       });
     }
+
+    // Driver accounts have a linked Driver record; remove it too so the
+    // driver roster does not keep an orphan.
+    await Driver.findOneAndDelete({ userId: id });
 
     res.json({
       success: true,

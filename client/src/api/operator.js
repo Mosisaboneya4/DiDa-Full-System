@@ -20,6 +20,11 @@ export const getDrivers = async () => {
   return response.data;
 };
 
+export const createDriver = async (driverData) => {
+  const response = await api.post('/api/operator/drivers', driverData);
+  return response.data;
+};
+
 export const assignDriverToBus = async (driverId, busId) => {
   const response = await api.post('/api/operator/assign-driver', { driverId, busId });
   return response.data;
