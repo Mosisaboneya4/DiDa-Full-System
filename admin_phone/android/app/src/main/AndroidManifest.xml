@@ -1,8 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Required by release builds: without this the app cannot reach the API
+         and every login attempt fails. Debug builds only work because Flutter
+         injects the permission through the debug manifest. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.NFC"/>
+    <uses-feature android:name="android.hardware.nfc" android:required="false"/>
+    <!-- Cleartext is enabled so an admin can point the app at a local HTTP
+         server during development. Production builds use HTTPS. -->
     <application
-        android:label="admin_phone"
+        android:label="DiDa Admin"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"
