@@ -17,6 +17,22 @@ const JWT_SECRET = process.env.JWT_SECRET;
 const PHONE_PAY_TOKEN_TTL_MS = 2 * 60 * 1000;
 const PHONE_PAY_TOKEN_RETENTION_MS = 15 * 60 * 1000;
 
+const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const findCardByPrintNumber = (printNumber) => {
+  const value = String(printNumber || '').trim();
+  if (!value) return null;
+  return NFCCard.findOne({
+    printNumber: new RegExp(`^${escapeRegExp(value)}$`, 'i')
+  });
+};
+
+const findCardByUID = (cardUID) => {
+  const value = String(cardUID || '').trim().toUpperCase();
+  if (!value) return null;
+  return NFCCard.findOne({ cardUID: value });
+};
+
 // Register
 exports.register = async (req, res) => {
   try {
@@ -123,39 +139,58 @@ exports.login = async (req, res) => {
 // Register NFC Card
 exports.registerCard = async (req, res) => {
   try {
-    const rawInput = String(req.body.cardUID || req.body.printNumber || '').trim();
+    const cardUIDInput = String(req.body.cardUID || '').trim();
+    const printNumberInput = String(req.body.printNumber || '').trim();
     const nickname = String(req.body.nickname || '').trim();
     const passengerId = req.user._id;
 
-    if (!rawInput) {
-      return res.status(400).json({ success: false, message: 'Card UID or print number is required' });
+    if (!cardUIDInput && !printNumberInput) {
+      return res.status(400).json({
+        success: false,
+        message: 'Card print number is required'
+      });
     }
 
-    let cardUID = rawInput.toUpperCase();
-    let existingCard = await NFCCard.findOne({ cardUID });
-    if (!existingCard) {
-      // Admin pre-registered cards can be claimed by their printed number
-      // when the passenger phone has no NFC reader.
-      existingCard = await NFCCard.findOne({ printNumber: rawInput });
+    // Only cards that an admin has registered in the system may be linked to
+    // a passenger. Passengers can claim a card by scanning its UID or, when
+    // their phone has no NFC reader, by entering the print number that the
+    // admin assigned to the card.
+    let existingCard = null;
+    if (printNumberInput) {
+      existingCard = await findCardByPrintNumber(printNumberInput);
       if (!existingCard) {
-        // The print number may be entered with a different casing.
-        const escaped = rawInput.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        existingCard = await NFCCard.findOne({
-          printNumber: new RegExp(`^${escaped}$`, 'i')
-        });
-      }
-      if (existingCard) {
-        cardUID = existingCard.cardUID;
+        // Be forgiving when a passenger types the UID into the print-number
+        // field.
+        existingCard = await findCardByUID(printNumberInput);
       }
     }
+    if (!existingCard && cardUIDInput) {
+      existingCard = await findCardByUID(cardUIDInput);
+    }
+    if (!existingCard && cardUIDInput) {
+      // Older clients send the printed number in the cardUID field.
+      existingCard = await findCardByPrintNumber(cardUIDInput);
+    }
 
-    // An active card can only belong to one passenger. A card that was
-    // removed (soft-deactivated) can be registered again by whoever is
+    if (!existingCard) {
+      return res.status(403).json({
+        success: false,
+        message: 'This card is not registered by an admin. Ask an admin to register it first.'
+      });
+    }
+
+    if (existingCard.disabledByAdmin) {
+      return res.status(403).json({
+        success: false,
+        message: 'This card was disabled by an admin.'
+      });
+    }
+
+    // An active card can only belong to one passenger. A card that the
+    // passenger removed (soft-deactivated) can be claimed again by whoever is
     // physically holding it; reactivate the same record so the unique card
     // UID constraint stays intact.
-    // Cards pre-registered by an admin have no passengerId yet; the first
-    // passenger to provide the UID or the printed number claims them.
-    if (existingCard && existingCard.isActive !== false && existingCard.passengerId) {
+    if (existingCard.isActive !== false && existingCard.passengerId) {
       if (String(existingCard.passengerId) === String(passengerId)) {
         return res.status(400).json({
           success: false,
@@ -169,28 +204,20 @@ exports.registerCard = async (req, res) => {
       });
     }
 
-    if (existingCard) {
-      existingCard.passengerId = passengerId;
-      existingCard.isActive = true;
-      existingCard.registeredAt = new Date();
-      if (nickname) existingCard.nickname = nickname;
-      await existingCard.save();
+    existingCard.passengerId = passengerId;
+    existingCard.isActive = true;
+    existingCard.registeredAt = new Date();
+    if (nickname) existingCard.nickname = nickname;
+    await existingCard.save();
 
-      return res.status(200).json({ success: true, data: existingCard });
-    }
-
-    const cardData = {
-      cardUID,
-      passengerId,
-      nickname
-    };
-    if (req.body.printNumber) {
-      cardData.printNumber = req.body.printNumber;
-    }
-    const card = await NFCCard.create(cardData);
-
-    res.status(201).json({ success: true, data: card });
+    return res.status(200).json({ success: true, data: existingCard });
   } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: 'This card is already registered'
+      });
+    }
     res.status(500).json({ success: false, message: error.message });
   }
 };

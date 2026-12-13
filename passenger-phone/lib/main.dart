@@ -943,6 +943,8 @@ class _HomeView extends StatelessWidget {
     final card = cards.isEmpty ? null : cards.first;
     final nickname = card?['nickname']?.toString() ?? '';
     final uid = card?['cardUID']?.toString() ?? '';
+    final printNumber = card?['printNumber']?.toString() ?? '';
+    final displayId = printNumber.isNotEmpty ? printNumber : uid;
     final me = myLocation;
 
     return RefreshIndicator(
@@ -979,7 +981,10 @@ class _HomeView extends StatelessWidget {
               children: [
                 TransitCard(
                   nickname: card == null ? tr('addYourCard') : nickname,
-                  uid: uid,
+                  uid: displayId,
+                  uidLabel: printNumber.isNotEmpty
+                      ? 'PRINT NUMBER'
+                      : 'CARD UID',
                   active: card != null,
                   onTap: card == null ? onAddCard : null,
                 ),
@@ -1445,12 +1450,19 @@ class _CardsView extends StatelessWidget {
                     final card = entry.value;
                     final nickname = card['nickname']?.toString() ?? '';
                     final uid = card['cardUID']?.toString() ?? '';
+                    final printNumber = card['printNumber']?.toString() ?? '';
+                    final displayId = printNumber.isNotEmpty
+                        ? printNumber
+                        : uid;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child:
                           TransitCard(
                                 nickname: nickname,
-                                uid: uid,
+                                uid: displayId,
+                                uidLabel: printNumber.isNotEmpty
+                                    ? 'PRINT NUMBER'
+                                    : 'CARD UID',
                                 onDelete: () => onDeleteCard(card['_id']),
                               )
                               .animate()
@@ -1909,7 +1921,7 @@ class NfcCardScanPage extends StatefulWidget {
 class _NfcCardScanPageState extends State<NfcCardScanPage>
     with WidgetsBindingObserver {
   final _nickname = TextEditingController();
-  final _manualUid = TextEditingController();
+  final _manualPrintNumber = TextEditingController();
 
   NfcAvailability? _availability;
   bool _checking = true;
@@ -1935,7 +1947,7 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
     _timeout?.cancel();
     _popTimer?.cancel();
     _nickname.dispose();
-    _manualUid.dispose();
+    _manualPrintNumber.dispose();
     unawaited(stopNfcSession());
     super.dispose();
   }
@@ -2066,21 +2078,27 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
       return;
     }
 
-    await _register(formatNfcUid(androidTag.id));
+    await _register(cardUID: formatNfcUid(androidTag.id));
   }
 
-  Future<void> _register(String cardUID) async {
+  Future<void> _register({String? cardUID, String? printNumber}) async {
     setState(() {
       _processing = true;
       _error = null;
     });
 
     try {
+      final body = <String, String>{
+        'nickname': _nickname.text.trim(),
+      };
+      if (cardUID != null) body['cardUID'] = cardUID;
+      if (printNumber != null) body['printNumber'] = printNumber;
+
       final result = await Api.request(
         'POST',
         '/api/passenger/cards/register',
         token: widget.token,
-        body: {'cardUID': cardUID, 'nickname': _nickname.text.trim()},
+        body: body,
       );
       if (!mounted) return;
 
@@ -2105,14 +2123,14 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
   }
 
   Future<void> _submitManual() async {
-    final uid = _manualUid.text.trim();
-    if (uid.isEmpty) {
+    final printNumber = _manualPrintNumber.text.trim();
+    if (printNumber.isEmpty) {
       setState(() => _error = tr('enterCardId'));
       return;
     }
-    // The manual field accepts either a scanned-style card UID or a card's
-    // printed number (which may contain arbitrary characters).
-    await _register(uid);
+    // Phones without an NFC reader claim the admin-registered card by the
+    // print number printed on it.
+    await _register(printNumber: printNumber);
   }
 
   Future<void> _stopSession() async {
@@ -2163,6 +2181,10 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
   }
 
   Widget _successView() {
+    final printNumber = _successCard?['printNumber']?.toString() ?? '';
+    final displayId = printNumber.isNotEmpty
+        ? printNumber
+        : _successCard?['cardUID']?.toString() ?? '';
     return Center(
           key: const ValueKey('success'),
           child: Padding(
@@ -2190,7 +2212,7 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  _successCard?['cardUID']?.toString() ?? '',
+                  displayId,
                   style: Theme.of(
                     context,
                   ).textTheme.bodySmall?.copyWith(letterSpacing: 0.8),
@@ -2227,12 +2249,14 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
         Text(tr('cardDetails'), style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 12),
         TextField(
-          controller: _manualUid,
+          controller: _manualPrintNumber,
+          autocorrect: false,
           textCapitalization: TextCapitalization.characters,
           decoration: InputDecoration(
-            labelText: tr('cardId'),
-            hintText: '04:A3:B2:C1:D0:E5:F6',
+            labelText: tr('printNumber'),
+            hintText: 'NFC-1A2B3C4D5E6F',
             prefixIcon: const Icon(DidaIcons.identification),
+            helperText: tr('printNumberHelp'),
           ),
         ),
         const SizedBox(height: 12),

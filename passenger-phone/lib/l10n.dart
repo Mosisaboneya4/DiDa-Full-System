@@ -154,7 +154,7 @@ const _strings = <String, Map<String, String>>{
     'phonePayNeedsNfc': 'Phone payments need an Android phone with NFC.',
     'cardAddedToCards': 'Card added to My Cards',
     'turnOnNfcToScan':
-        'Turn on NFC to scan a card. You can also enter the card ID manually.',
+        'Turn on NFC to scan a card. You can also enter the print number manually.',
     'enterManually': 'Enter manually',
     'noCardDetected':
         'No card detected. Hold the card against the back of your phone and try again.',
@@ -163,16 +163,19 @@ const _strings = <String, Map<String, String>>{
     'tagReadFailed': 'This tag could not be read. Try another card.',
     'cardAddFailed':
         'Could not add this card. Check your connection and try again.',
-    'enterCardId': 'Enter the card ID printed on the card.',
+    'enterCardId': 'Enter the print number printed on the card.',
     'linkNfcCard': 'Link an NFC transit card',
     'cardAdded': 'Card added',
     'nowInMyCards': 'It is now in My Cards.',
     'nfcUnsupportedManual':
-        'NFC is not available on this phone. Enter the card ID printed on the card.',
+        'NFC is not available on this phone. Enter the print number printed on the card.',
     'cardIdFallback':
-        'Enter the card ID printed on the card. This is the fallback when scanning is not possible.',
+        'Enter the print number printed on the card. This is the fallback when scanning is not possible.',
     'cardDetails': 'Card details',
     'cardId': 'Card ID',
+    'printNumber': 'Print number',
+    'printNumberHelp':
+        'This is the number printed on the card when the admin registered it.',
     'nicknameOptional': 'Nickname (optional)',
     'addingCard': 'Adding card...',
     'scanCardInstead': 'Scan card instead',
@@ -180,9 +183,9 @@ const _strings = <String, Map<String, String>>{
     'readingCard': 'Reading card...',
     'keepCardStill': 'Keep the card still until it is read.',
     'nfcOffScanOrManual':
-        'NFC is turned off. Turn it on to scan, or enter the card ID manually.',
+        'NFC is turned off. Turn it on to scan, or enter the print number manually.',
     'openNfcSettings': 'Open NFC settings',
-    'enterIdManually': 'Enter ID manually',
+    'enterIdManually': 'Enter print number manually',
 
     // Phone pay
     'refreshPassFailed': 'Could not refresh the pass. Tap to try again.',
@@ -451,30 +454,32 @@ const _strings = <String, Map<String, String>>{
     'openSettings': 'ቅንብሮችን ክፈት',
     'phonePayNeedsNfc': 'የስልክ ክፍያ NFC ያለው Android ስልክ ይፈልጋል።',
     'cardAddedToCards': 'ካርዱ ወደ የእኔ ካርዶች ተጨምሯል',
-    'turnOnNfcToScan': 'ካርድ ለመቃኘት NFC ያብሩ። የካርድ መታወቂያውን በእጅም ማስገባት ይችላሉ።',
+    'turnOnNfcToScan': 'ካርድ ለመቃኘት NFC ያብሩ። የካርዱን የህትመት ቁጥር በእጅም ማስገባት ይችላሉ።',
     'enterManually': 'በእጅ ያስገቡ',
     'noCardDetected': 'ካርድ አልተገኘም። ካርዱን ከስልክዎ ጀርባ ያድርጉ እና እንደገና ይሞክሩ።',
     'nfcStartFailed': 'የNFC አንባቢ ማስጀመር አልተቻለም። NFC መብራቱን ያረጋግጡ እና እንደገና ይሞክሩ።',
     'tagReadFailed': 'ይህ መለያ ሊነበብ አልቻለም። ሌላ ካርድ ይሞክሩ።',
     'cardAddFailed': 'ይህን ካርድ ማከል አልተቻለም። ግንኙነትዎን ያረጋግጡ።',
-    'enterCardId': 'በካርዱ ላይ የተጻፈውን የካርድ መታወቂያ ያስገቡ።',
+    'enterCardId': 'በካርዱ ላይ የሚታተመውን የካርድ ቁጥር ያስገቡ።',
     'linkNfcCard': 'NFC የመጓጓዣ ካርድ ያገናኙ',
     'cardAdded': 'ካርድ ተጨምሯል',
     'nowInMyCards': 'አሁን በእኔ ካርዶች ውስጥ ነው።',
     'nfcUnsupportedManual':
-        'NFC በዚህ ስልክ አይገኝም። በካርዱ ላይ የተጻፈውን የካርድ መታወቂያ ያስገቡ።',
-    'cardIdFallback': 'በካርዱ ላይ የተጻፈውን የካርድ መታወቂያ ያስገቡ። ማንበብ ሲያልቅ ይህ አማራጭ ነው።',
+        'NFC በዚህ ስልክ አይገኝም። በካርዱ ላይ የሚታተመውን የካርድ ቁጥር ያስገቡ።',
+    'cardIdFallback': 'በካርዱ ላይ የሚታተመውን የካርድ ቁጥር ያስገቡ። ማንበብ ሲያልቅ ይህ አማራጭ ነው።',
     'cardDetails': 'የካርድ ዝርዝሮች',
     'cardId': 'የካርድ መታወቂያ',
+    'printNumber': 'የህትመት ቁጥር',
+    'printNumberHelp': 'አስተዳዳሪው ካርዱን ሲመዘግብ በካርዱ ላይ የሚታተመው ቁጥር ነው።',
     'nicknameOptional': 'ቅምጥል (አማራጭ)',
     'addingCard': 'ካርድ በመጨመር ላይ...',
     'scanCardInstead': 'በምትኩ ካርድ ቃኝ',
     'holdCardBack': 'ካርድዎን ከስልክዎ ጀርባ ያድርጉ',
     'readingCard': 'ካርድ በማንበብ ላይ...',
     'keepCardStill': 'እስኪነበብ ድረስ ካርዱን አይንቀሳቅሱ።',
-    'nfcOffScanOrManual': 'NFC ጠፍቷል። ለመቃኘት ያብሩት፣ ወይም የካርድ መታወቂያውን በእጅ ያስገቡ።',
+    'nfcOffScanOrManual': 'NFC ጠፍቷል። ለመቃኘት ያብሩት፣ ወይም የካርድ ቁጥሩን በእጅ ያስገቡ።',
     'openNfcSettings': 'የNFC ቅንብሮችን ክፈት',
-    'enterIdManually': 'መታወቂያ በእጅ ያስገቡ',
+    'enterIdManually': 'የካርድ ቁጥር በእጅ ያስገቡ',
 
     // Phone pay
     'refreshPassFailed': 'ፓሱን ማደስ አልተቻለም። ለመሞከር ይንኩ።',

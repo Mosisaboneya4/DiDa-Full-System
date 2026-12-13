@@ -5,12 +5,6 @@ import { getCards } from '../api/cards';
 import { getNotifications } from '../api/notifications';
 import { useAuth } from '../context/AuthContext';
 
-const maskCardUID = (uid) => {
-  if (!uid) return '';
-  if (uid.length <= 8) return uid;
-  return `${uid.substring(0, 4)}****${uid.substring(uid.length - 4)}`;
-};
-
 const Home = () => {
   const [balance, setBalance] = useState(0);
   const [cards, setCards] = useState([]);
@@ -95,7 +89,7 @@ const Home = () => {
             <div>
               <p className="font-medium text-gray-800">{primaryCard.nickname || 'My Card'}</p>
               <p className="text-sm text-gray-500 font-mono">
-                {maskCardUID(primaryCard.cardUID)}
+                Print number: {primaryCard.printNumber || primaryCard.cardUID}
               </p>
               <p className="text-xs text-gray-400 mt-1">Primary card</p>
             </div>

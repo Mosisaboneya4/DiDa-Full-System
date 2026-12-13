@@ -24,6 +24,11 @@ const PASSENGER_PASSWORD = 'password123';
 const TEST_CARD = 'TEST-001';
 const SECOND_CARD = 'SECOND-001';
 const DRAIN_CARD = 'DRAIN-001';
+const TEST_PRINT = 'NFC-TEST0001';
+const SECOND_PRINT = 'NFC-TEST0002';
+const DRAIN_PRINT = 'NFC-TEST0003';
+const DISABLED_CARD = 'DISABLED-001';
+const DISABLED_PRINT = 'NFC-TEST0004';
 const UNKNOWN_CARD = 'UNKNOWN-999';
 const DRIVER_EMAIL = 'john.driver@dida.com';
 const OPERATOR_EMAIL = 'operator@dida.com';
@@ -89,7 +94,7 @@ const cleanup = async () => {
   const testCards = await NFCCard.find({
     $or: [
       { passengerId: { $in: passengerIds } },
-      { cardUID: { $in: [TEST_CARD, SECOND_CARD, DRAIN_CARD] } }
+      { cardUID: { $in: [TEST_CARD, SECOND_CARD, DRAIN_CARD, DISABLED_CARD] } }
     ]
   }).select('_id');
 
@@ -159,6 +164,38 @@ const run = async () => {
   const passengerToken = registration.body.data.token;
   check(Boolean(passengerToken), 'Passenger registration returns a JWT');
 
+  const adminToken = await login('/api/auth/login', ADMIN_EMAIL);
+  const adminCards = [
+    [TEST_CARD, TEST_PRINT],
+    [SECOND_CARD, SECOND_PRINT],
+    [DRAIN_CARD, DRAIN_PRINT]
+  ];
+  const createdCards = [];
+  for (const [cardUID, printNumber] of adminCards) {
+    const created = await request('POST', '/api/admin/nfc-cards', {
+      token: adminToken,
+      body: { cardUID, printNumber, nickname: 'Admin registered' },
+      expectedStatus: 201
+    });
+    createdCards.push(created.body.data);
+  }
+  check(
+    createdCards.length === adminCards.length && createdCards.every((card) => card.printNumber),
+    'Admin registered the physical cards before passengers claim them',
+    createdCards
+  );
+
+  const disabledCard = await request('POST', '/api/admin/nfc-cards', {
+    token: adminToken,
+    body: { cardUID: DISABLED_CARD, printNumber: DISABLED_PRINT },
+    expectedStatus: 201
+  });
+  await request('PUT', `/api/admin/nfc-cards/${disabledCard.body.data._id}`, {
+    token: adminToken,
+    body: { isActive: false },
+    expectedStatus: 200
+  });
+
   const initialWallet = await request('GET', '/api/passenger/wallet/balance', { token: passengerToken });
   check(initialWallet.body.data.balance === 0, 'New passenger starts with an empty wallet', initialWallet.body);
 
@@ -168,13 +205,36 @@ const run = async () => {
   });
   check(topUp.body.data.balance === 100, 'Top-up of 100 ETB is credited', topUp.body);
 
+  const unregisteredCard = await request('POST', '/api/passenger/cards/register', {
+    token: passengerToken,
+    body: { printNumber: 'NFC-NOT-REGISTERED', nickname: 'Self added' },
+    expectedStatus: 403
+  });
+  check(
+    /not registered/i.test(unregisteredCard.body.message),
+    'Passengers cannot add a card that an admin did not register',
+    unregisteredCard.body
+  );
+
+  const disabledClaim = await request('POST', '/api/passenger/cards/register', {
+    token: passengerToken,
+    body: { printNumber: DISABLED_PRINT, nickname: 'Disabled card' },
+    expectedStatus: 403
+  });
+  check(
+    /disabled/i.test(disabledClaim.body.message),
+    'Passengers cannot claim a card that the admin disabled',
+    disabledClaim.body
+  );
+
   const card = await request('POST', '/api/passenger/cards/register', {
     token: passengerToken,
-    body: { cardUID: TEST_CARD, nickname: 'Test Card' },
-    expectedStatus: 201
+    body: { printNumber: TEST_PRINT.toLowerCase(), nickname: 'Test Card' },
+    expectedStatus: 200
   });
-  check(card.body.data.cardUID === TEST_CARD, 'TEST-001 is registered');
-  check(card.body.data.isActive === true, 'New card is immediately active');
+  check(card.body.data.cardUID === TEST_CARD, 'TEST-001 is claimed by its print number');
+  check(card.body.data.isActive === true, 'Claimed card is immediately active');
+  check(card.body.data.printNumber === TEST_PRINT, 'Claimed card keeps its admin print number');
 
   const duplicateCard = await request('POST', '/api/passenger/cards/register', {
     token: passengerToken,
@@ -217,7 +277,6 @@ const run = async () => {
   console.log('\nBaseline reporting data');
   const operatorToken = await login('/api/auth/login', OPERATOR_EMAIL);
   const authorityToken = await login('/api/auth/login', AUTHORITY_EMAIL);
-  const adminToken = await login('/api/auth/login', ADMIN_EMAIL);
   const baselineRevenue = (await request('GET', '/api/operator/revenue', { token: operatorToken })).body.data;
   const baselineReport = (await request('GET', '/api/authority/reports', { token: authorityToken })).body.data
     .summary;
@@ -266,8 +325,8 @@ const run = async () => {
   const drainToken = drainRegistration.body.data.token;
   await request('POST', '/api/passenger/cards/register', {
     token: drainToken,
-    body: { cardUID: DRAIN_CARD, nickname: 'Drain Card' },
-    expectedStatus: 201
+    body: { printNumber: DRAIN_PRINT, nickname: 'Drain Card' },
+    expectedStatus: 200
   });
   const drainTap = await request('POST', '/api/driver/verify-card', {
     token: driverToken,
@@ -280,8 +339,8 @@ const run = async () => {
 
   const secondCard = await request('POST', '/api/passenger/cards/register', {
     token: passengerToken,
-    body: { cardUID: SECOND_CARD, nickname: 'Second Card' },
-    expectedStatus: 201
+    body: { printNumber: SECOND_PRINT, nickname: 'Second Card' },
+    expectedStatus: 200
   });
   const secondCardId = secondCard.body.data._id;
   const secondCardTap = await request('POST', '/api/driver/verify-card', {

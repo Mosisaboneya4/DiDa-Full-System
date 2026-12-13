@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { registerCard } from '../api/cards';
 
 const AddCard = () => {
-  const [cardUID, setCardUID] = useState('');
+  const [printNumber, setPrintNumber] = useState('');
   const [nickname, setNickname] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -15,7 +15,7 @@ const AddCard = () => {
     setLoading(true);
 
     try {
-      const response = await registerCard({ cardUID, nickname });
+      const response = await registerCard({ printNumber, nickname });
       if (response.success) {
         navigate('/cards');
       } else {
@@ -48,21 +48,22 @@ const AddCard = () => {
 
         <form onSubmit={handleSubmit}>
           <div className="mb-4">
-            <label htmlFor="cardUID" className="block text-gray-700 text-sm font-semibold mb-2">
-              Card UID
+            <label htmlFor="printNumber" className="block text-gray-700 text-sm font-semibold mb-2">
+              Print number
             </label>
             <input
               type="text"
-              id="cardUID"
-              value={cardUID}
-              onChange={(e) => setCardUID(e.target.value.toUpperCase())}
+              id="printNumber"
+              value={printNumber}
+              onChange={(e) => setPrintNumber(e.target.value.toUpperCase())}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-              placeholder="Enter card UID (e.g., 04:A3:B2:C1:D0:E5:F6)"
+              placeholder="Enter the print number printed on the card (e.g., NFC-1A2B3C4D5E6F)"
               required
             />
             <p className="text-xs text-gray-500 mt-1">
-              Tap your NFC card to your phone to read the UID, or enter it manually.
-              The card becomes active immediately and shares your wallet balance.
+              Use the print number the admin assigned to your card. Only cards
+              registered by an admin can be linked, and the card shares your
+              wallet balance.
             </p>
           </div>
 

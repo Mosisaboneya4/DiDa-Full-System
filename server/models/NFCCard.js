@@ -26,6 +26,10 @@ const nfcCardSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  disabledByAdmin: {
+    type: Boolean,
+    default: false
+  },
   registeredAt: {
     type: Date,
     default: Date.now

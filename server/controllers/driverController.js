@@ -196,6 +196,11 @@ exports.verifyCard = async (req, res) => {
       if (!card) {
         return res.json({ valid: false, reason: 'Card not registered' });
       }
+      if (!card.passengerId) {
+        // A card that the admin registered but no passenger has claimed cannot
+        // be charged to anyone.
+        return res.json({ valid: false, reason: 'Card not registered' });
+      }
       if (card.cardUID !== cardUID) {
         cardUID = card.cardUID;
       }

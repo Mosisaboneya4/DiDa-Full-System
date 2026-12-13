@@ -303,6 +303,7 @@ class TransitCard extends StatefulWidget {
     required this.nickname,
     required this.uid,
     this.label = 'Standard',
+    this.uidLabel = 'CARD UID',
     this.active = true,
     this.onDelete,
     this.onTap,
@@ -312,6 +313,7 @@ class TransitCard extends StatefulWidget {
   final String nickname;
   final String uid;
   final String label;
+  final String uidLabel;
   final bool active;
   final VoidCallback? onDelete;
   final VoidCallback? onTap;
@@ -463,7 +465,7 @@ class _TransitCardState extends State<TransitCard> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'CARD UID',
+                                widget.uidLabel,
                                 style: Theme.of(context).textTheme.labelSmall
                                     ?.copyWith(
                                       color: dark.withValues(alpha: 0.6),

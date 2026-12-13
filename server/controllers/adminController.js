@@ -61,8 +61,9 @@ const generatePrintNumber = () => {
 const createNfcCard = async (req, res) => {
   try {
     const { cardUID, printNumber, nickname } = req.body;
+    const normalizedCardUID = String(cardUID || '').trim().toUpperCase();
 
-    if (!cardUID) {
+    if (!normalizedCardUID) {
       return res.status(400).json({
         success: false,
         message: 'Card UID is required'
@@ -75,7 +76,7 @@ const createNfcCard = async (req, res) => {
       ? String(printNumber).trim().toUpperCase()
       : generatePrintNumber();
 
-    if (await NFCCard.findOne({ cardUID })) {
+    if (await NFCCard.findOne({ cardUID: normalizedCardUID })) {
       return res.status(409).json({
         success: false,
         message: 'Card UID already exists'
@@ -90,7 +91,7 @@ const createNfcCard = async (req, res) => {
     }
 
     const card = await NFCCard.create({
-      cardUID,
+      cardUID: normalizedCardUID,
       printNumber: resolvedPrintNumber,
       nickname: nickname || ''
     });
@@ -145,7 +146,11 @@ const updateNfcCard = async (req, res) => {
     }
 
     if (isActive !== undefined) {
-      card.isActive = isActive === true || isActive === 'true';
+      const nextActive = isActive === true || isActive === 'true';
+      card.isActive = nextActive;
+      // Remember that the admin turned this card off so a passenger cannot
+      // simply re-register it by entering its print number or scanning it.
+      card.disabledByAdmin = !nextActive;
     }
 
     await card.save();

@@ -39,12 +39,6 @@ const Cards = () => {
     }
   };
 
-  const maskCardUID = (uid) => {
-    if (!uid) return '';
-    if (uid.length <= 8) return uid;
-    return uid.substring(0, 4) + '****' + uid.substring(uid.length - 4);
-  };
-
   if (loading) {
     return <div className="p-4">Loading...</div>;
   }
@@ -95,7 +89,7 @@ const Cards = () => {
                     {card.nickname || 'My Card'}
                   </h3>
                   <p className="text-sm text-gray-500 mt-1 font-mono">
-                    UID: {maskCardUID(card.cardUID)}
+                    Print number: {card.printNumber || card.cardUID}
                   </p>
                   <p className="text-xs text-gray-400 mt-1">
                     Registered: {new Date(card.registeredAt).toLocaleDateString()}
