@@ -135,7 +135,9 @@ const Users = () => {
       });
       await fetchUsers();
     } catch (error) {
-      setFormError(error.message || 'Failed to save the account.');
+      setFormError(
+        error?.response?.data?.message || error?.message || 'Failed to save the account.'
+      );
     } finally {
       setSaving(false);
     }
@@ -156,7 +158,10 @@ const Users = () => {
     } catch (error) {
       setNotice({
         tone: 'error',
-        message: error.message || 'Failed to delete the account.',
+        message:
+          error?.response?.data?.message ||
+          error?.message ||
+          'Failed to delete the account.',
       });
     }
   };

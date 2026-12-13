@@ -22,6 +22,14 @@ const getRoutes = async (req, res) => {
 
 const createRoute = async (req, res) => {
   try {
+    if (await Route.findOne({ routeName: req.body.routeName })) {
+      return res.status(409).json({
+        success: false,
+        message: 'Route name already exists',
+        data: null
+      });
+    }
+
     const route = await Route.create(req.body);
     res.status(201).json({
       success: true,
@@ -40,6 +48,21 @@ const createRoute = async (req, res) => {
 const updateRoute = async (req, res) => {
   try {
     const { id } = req.params;
+
+    if (req.body.routeName) {
+      const existing = await Route.findOne({
+        routeName: req.body.routeName,
+        _id: { $ne: id }
+      });
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          message: 'Route name already exists',
+          data: null
+        });
+      }
+    }
+
     const route = await Route.findByIdAndUpdate(id, req.body, { new: true });
 
     if (!route) {

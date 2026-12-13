@@ -111,7 +111,9 @@ const Drivers = () => {
         setDrivers(data.data);
       }
     } catch (error) {
-      setFormError(error.message || 'Failed to create the driver.');
+      setFormError(
+        error?.response?.data?.message || error?.message || 'Failed to create the driver.'
+      );
     } finally {
       setSaving(false);
     }
