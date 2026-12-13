@@ -9,6 +9,7 @@ import Login from './pages/Login';
 import AdminDashboard from './pages/admin/Dashboard';
 import Users from './pages/admin/Users';
 import Config from './pages/admin/Config';
+import NfcCards from './pages/admin/NfcCards';
 import AdminProfile from './pages/admin/Profile';
 
 // Operator Pages
@@ -50,6 +51,11 @@ function App() {
           <Route path="/admin/config" element={
             <ProtectedRoute allowedRoles={['admin']}>
               <Config />
+            </ProtectedRoute>
+          } />
+          <Route path="/admin/nfc-cards" element={
+            <ProtectedRoute allowedRoles={['admin']}>
+              <NfcCards />
             </ProtectedRoute>
           } />
           <Route path="/admin/profile" element={

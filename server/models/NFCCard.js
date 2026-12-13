@@ -11,7 +11,12 @@ const nfcCardSchema = new mongoose.Schema({
   passengerId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true
+    default: null
+  },
+  printNumber: {
+    type: String,
+    required: false,
+    trim: true
   },
   nickname: {
     type: String,

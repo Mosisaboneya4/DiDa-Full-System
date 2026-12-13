@@ -68,6 +68,15 @@ export const IdCardIcon = (props) => (
   </Icon>
 );
 
+export const NfcIcon = (props) => (
+  <Icon {...props}>
+    <path d="M7 12a5 5 0 0 1 10 0" />
+    <path d="M9 7a9 9 0 0 1 6 0" />
+    <path d="M6 17a13 13 0 0 1 12 0" />
+    <circle cx="12" cy="12" r="3" />
+  </Icon>
+);
+
 export const RouteIcon = (props) => (
   <Icon {...props}>
     <circle cx="6" cy="19" r="2" />

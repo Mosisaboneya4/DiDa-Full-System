@@ -123,21 +123,39 @@ exports.login = async (req, res) => {
 // Register NFC Card
 exports.registerCard = async (req, res) => {
   try {
-    const cardUID = String(req.body.cardUID || '').trim().toUpperCase();
+    const rawInput = String(req.body.cardUID || req.body.printNumber || '').trim();
     const nickname = String(req.body.nickname || '').trim();
     const passengerId = req.user._id;
 
-    if (!cardUID) {
-      return res.status(400).json({ success: false, message: 'Card UID is required' });
+    if (!rawInput) {
+      return res.status(400).json({ success: false, message: 'Card UID or print number is required' });
     }
 
-    const existingCard = await NFCCard.findOne({ cardUID });
+    let cardUID = rawInput.toUpperCase();
+    let existingCard = await NFCCard.findOne({ cardUID });
+    if (!existingCard) {
+      // Admin pre-registered cards can be claimed by their printed number
+      // when the passenger phone has no NFC reader.
+      existingCard = await NFCCard.findOne({ printNumber: rawInput });
+      if (!existingCard) {
+        // The print number may be entered with a different casing.
+        const escaped = rawInput.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        existingCard = await NFCCard.findOne({
+          printNumber: new RegExp(`^${escaped}$`, 'i')
+        });
+      }
+      if (existingCard) {
+        cardUID = existingCard.cardUID;
+      }
+    }
 
     // An active card can only belong to one passenger. A card that was
     // removed (soft-deactivated) can be registered again by whoever is
     // physically holding it; reactivate the same record so the unique card
     // UID constraint stays intact.
-    if (existingCard && existingCard.isActive !== false) {
+    // Cards pre-registered by an admin have no passengerId yet; the first
+    // passenger to provide the UID or the printed number claims them.
+    if (existingCard && existingCard.isActive !== false && existingCard.passengerId) {
       if (String(existingCard.passengerId) === String(passengerId)) {
         return res.status(400).json({
           success: false,
@@ -161,11 +179,15 @@ exports.registerCard = async (req, res) => {
       return res.status(200).json({ success: true, data: existingCard });
     }
 
-    const card = await NFCCard.create({
+    const cardData = {
       cardUID,
       passengerId,
       nickname
-    });
+    };
+    if (req.body.printNumber) {
+      cardData.printNumber = req.body.printNumber;
+    }
+    const card = await NFCCard.create(cardData);
 
     res.status(201).json({ success: true, data: card });
   } catch (error) {

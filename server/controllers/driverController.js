@@ -158,7 +158,7 @@ exports.verifyCard = async (req, res) => {
   let session;
 
   try {
-    const cardUID = normalizeCardUID(req.body.cardUID);
+    let cardUID = normalizeCardUID(req.body.cardUID);
     const phonePayToken = normalizePhoneToken(req.body.token);
     const isPhonePayment = Boolean(phonePayToken);
 
@@ -176,10 +176,28 @@ exports.verifyCard = async (req, res) => {
     const cooldownMinutes = Number(config.duplicateTapCooldownMinutes ?? 2);
 
     if (!isPhonePayment) {
-      // Physical card flow.
-      const card = await NFCCard.findOne({ cardUID, isActive: true });
+      // Physical card flow. The entry can be a scanned card UID or a card's
+      // printed number when the driver phone is used as a manual entry.
+      let card = await NFCCard.findOne({ cardUID, isActive: true });
+      if (!card) {
+        const rawInput = String(req.body.cardUID || '').trim();
+        if (rawInput) {
+          card = await NFCCard.findOne({ printNumber: rawInput, isActive: true });
+          if (!card) {
+            // The print number may be entered with a different casing.
+            const escaped = rawInput.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            card = await NFCCard.findOne({
+              printNumber: new RegExp(`^${escaped}$`, 'i'),
+              isActive: true
+            });
+          }
+        }
+      }
       if (!card) {
         return res.json({ valid: false, reason: 'Card not registered' });
+      }
+      if (card.cardUID !== cardUID) {
+        cardUID = card.cardUID;
       }
 
       if (cooldownMinutes > 0) {

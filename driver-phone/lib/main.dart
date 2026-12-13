@@ -120,18 +120,6 @@ String formatNfcUid(Uint8List bytes) {
   return parts.join(':');
 }
 
-String normalizeCardUidInput(String value) {
-  final hex = value.replaceAll(RegExp(r'[^0-9a-fA-F]'), '').toUpperCase();
-  if (hex.isEmpty) return '';
-  final parts = <String>[];
-  for (var index = 0; index < hex.length; index += 2) {
-    parts.add(
-      hex.substring(index, index + 2 <= hex.length ? index + 2 : hex.length),
-    );
-  }
-  return parts.join(':');
-}
-
 Future<void> stopNfcSession() async {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
   try {
@@ -1114,7 +1102,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   }
 
   Future<void> _submitExternal() async {
-    final uid = normalizeCardUidInput(_externalController.text);
+    final uid = _externalController.text.trim();
     if (uid.isEmpty) return;
     _externalController.clear();
     await _submit({'cardUID': uid, 'source': 'card'});

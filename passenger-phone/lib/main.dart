@@ -50,18 +50,6 @@ String formatNfcUid(Uint8List bytes) {
   return parts.join(':');
 }
 
-String normalizeCardUidInput(String value) {
-  final hex = value.replaceAll(RegExp(r'[^0-9a-fA-F]'), '').toUpperCase();
-  if (hex.isEmpty) return '';
-  final parts = <String>[];
-  for (var index = 0; index < hex.length; index += 2) {
-    parts.add(
-      hex.substring(index, index + 2 <= hex.length ? index + 2 : hex.length),
-    );
-  }
-  return parts.join(':');
-}
-
 Future<void> stopNfcSession() async {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
   try {
@@ -2117,11 +2105,13 @@ class _NfcCardScanPageState extends State<NfcCardScanPage>
   }
 
   Future<void> _submitManual() async {
-    final uid = normalizeCardUidInput(_manualUid.text);
+    final uid = _manualUid.text.trim();
     if (uid.isEmpty) {
       setState(() => _error = tr('enterCardId'));
       return;
     }
+    // The manual field accepts either a scanned-style card UID or a card's
+    // printed number (which may contain arbitrary characters).
     await _register(uid);
   }
 

@@ -25,6 +25,16 @@ export const deleteUser = async (id) => {
   return response.data;
 };
 
+export const getNfcCards = async () => {
+  const response = await api.get('/api/admin/nfc-cards');
+  return response.data;
+};
+
+export const createNfcCard = async (cardData) => {
+  const response = await api.post('/api/admin/nfc-cards', cardData);
+  return response.data;
+};
+
 export const getConfig = async () => {
   const response = await api.get('/api/admin/config');
   return response.data;

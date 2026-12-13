@@ -6,6 +6,8 @@ const {
   createUser,
   updateUser,
   deleteUser,
+  getNfcCards,
+  createNfcCard,
   getConfig,
   updateConfig,
   getDashboardStats
@@ -18,6 +20,9 @@ router.get('/users', getUsers);
 router.post('/users', createUser);
 router.put('/users/:id', updateUser);
 router.delete('/users/:id', deleteUser);
+
+router.get('/nfc-cards', getNfcCards);
+router.post('/nfc-cards', createNfcCard);
 
 router.get('/config', getConfig);
 router.put('/config', updateConfig);

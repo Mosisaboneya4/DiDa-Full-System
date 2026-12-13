@@ -2,6 +2,8 @@ const User = require('../models/User');
 const Bus = require('../models/Bus');
 const Route = require('../models/Route');
 const Driver = require('../models/Driver');
+const NFCCard = require('../models/NFCCard');
+const crypto = require('crypto');
 const { getSystemConfig, updateSystemConfig } = require('../services/systemConfig');
 
 const getUsers = async (req, res) => {
@@ -23,6 +25,80 @@ const getUsers = async (req, res) => {
       success: true,
       message: 'Users retrieved successfully',
       data: users
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message,
+      data: null
+    });
+  }
+};
+
+const getNfcCards = async (req, res) => {
+  try {
+    const cards = await NFCCard.find()
+      .populate('passengerId', 'fullName email')
+      .sort({ cardUID: 1 });
+    res.json({
+      success: true,
+      message: 'NFC cards retrieved successfully',
+      data: cards
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message,
+      data: null
+    });
+  }
+};
+
+const generatePrintNumber = () => {
+  return `NFC-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+};
+
+const createNfcCard = async (req, res) => {
+  try {
+    const { cardUID, printNumber, nickname } = req.body;
+
+    if (!cardUID) {
+      return res.status(400).json({
+        success: false,
+        message: 'Card UID is required'
+      });
+    }
+
+    // The print number can be supplied; otherwise one is generated so the
+    // physical card can still be given a printed number.
+    const resolvedPrintNumber = printNumber
+      ? String(printNumber).trim()
+      : generatePrintNumber();
+
+    if (await NFCCard.findOne({ cardUID })) {
+      return res.status(409).json({
+        success: false,
+        message: 'Card UID already exists'
+      });
+    }
+
+    if (await NFCCard.findOne({ printNumber: resolvedPrintNumber })) {
+      return res.status(409).json({
+        success: false,
+        message: 'Print number already exists'
+      });
+    }
+
+    const card = await NFCCard.create({
+      cardUID,
+      printNumber: resolvedPrintNumber,
+      nickname: nickname || ''
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'NFC card created successfully',
+      data: card
     });
   } catch (error) {
     res.status(500).json({
@@ -268,6 +344,8 @@ module.exports = {
   createUser,
   updateUser,
   deleteUser,
+  getNfcCards,
+  createNfcCard,
   getConfig,
   updateConfig,
   getDashboardStats

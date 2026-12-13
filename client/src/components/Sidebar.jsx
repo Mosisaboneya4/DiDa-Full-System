@@ -15,6 +15,7 @@ import {
   TicketIcon,
   UserIcon,
   UsersIcon,
+  NfcIcon,
   XIcon,
 } from './icons';
 
@@ -28,6 +29,7 @@ const navigation = {
       title: 'Administration',
       links: [
         { path: '/admin/users', label: 'Users', icon: UsersIcon },
+        { path: '/admin/nfc-cards', label: 'NFC cards', icon: NfcIcon },
         { path: '/admin/config', label: 'Configuration', icon: SettingsIcon },
         { path: '/admin/profile', label: 'Profile', icon: UserIcon },
       ],
