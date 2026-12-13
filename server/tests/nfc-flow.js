@@ -696,5 +696,13 @@ run()
     process.exitCode = 1;
   })
   .finally(async () => {
+    try {
+      if (mongoose.connection.readyState === 1) {
+        await cleanup();
+        console.log('NFC test data cleaned up');
+      }
+    } catch (cleanupError) {
+      console.error('Cleanup failed:', cleanupError.message);
+    }
     await mongoose.disconnect();
   });
