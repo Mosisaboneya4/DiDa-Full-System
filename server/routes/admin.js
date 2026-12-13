@@ -8,6 +8,8 @@ const {
   deleteUser,
   getNfcCards,
   createNfcCard,
+  updateNfcCard,
+  deleteNfcCard,
   getConfig,
   updateConfig,
   getDashboardStats
@@ -23,6 +25,8 @@ router.delete('/users/:id', deleteUser);
 
 router.get('/nfc-cards', getNfcCards);
 router.post('/nfc-cards', createNfcCard);
+router.put('/nfc-cards/:id', updateNfcCard);
+router.delete('/nfc-cards/:id', deleteNfcCard);
 
 router.get('/config', getConfig);
 router.put('/config', updateConfig);

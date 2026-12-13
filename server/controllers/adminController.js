@@ -72,7 +72,7 @@ const createNfcCard = async (req, res) => {
     // The print number can be supplied; otherwise one is generated so the
     // physical card can still be given a printed number.
     const resolvedPrintNumber = printNumber
-      ? String(printNumber).trim()
+      ? String(printNumber).trim().toUpperCase()
       : generatePrintNumber();
 
     if (await NFCCard.findOne({ cardUID })) {
@@ -101,6 +101,97 @@ const createNfcCard = async (req, res) => {
       data: card
     });
   } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message,
+      data: null
+    });
+  }
+};
+
+const updateNfcCard = async (req, res) => {
+  try {
+    const card = await NFCCard.findById(req.params.id);
+    if (!card) {
+      return res.status(404).json({
+        success: false,
+        message: 'NFC card not found'
+      });
+    }
+
+    const { printNumber, nickname, isActive } = req.body;
+
+    if (printNumber !== undefined) {
+      // An empty value asks the server to print a fresh random number.
+      const resolvedPrintNumber = printNumber
+        ? String(printNumber).trim().toUpperCase()
+        : generatePrintNumber();
+
+      const duplicate = await NFCCard.findOne({
+        printNumber: resolvedPrintNumber,
+        _id: { $ne: card._id }
+      });
+      if (duplicate) {
+        return res.status(409).json({
+          success: false,
+          message: 'Print number already exists'
+        });
+      }
+      card.printNumber = resolvedPrintNumber;
+    }
+
+    if (nickname !== undefined) {
+      card.nickname = String(nickname).trim();
+    }
+
+    if (isActive !== undefined) {
+      card.isActive = isActive === true || isActive === 'true';
+    }
+
+    await card.save();
+
+    res.json({
+      success: true,
+      message: 'NFC card updated successfully',
+      data: card
+    });
+  } catch (error) {
+    if (error.name === 'CastError') {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid NFC card id'
+      });
+    }
+    res.status(500).json({
+      success: false,
+      message: error.message,
+      data: null
+    });
+  }
+};
+
+const deleteNfcCard = async (req, res) => {
+  try {
+    const card = await NFCCard.findByIdAndDelete(req.params.id);
+    if (!card) {
+      return res.status(404).json({
+        success: false,
+        message: 'NFC card not found'
+      });
+    }
+
+    res.json({
+      success: true,
+      message: 'NFC card deleted successfully',
+      data: null
+    });
+  } catch (error) {
+    if (error.name === 'CastError') {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid NFC card id'
+      });
+    }
     res.status(500).json({
       success: false,
       message: error.message,
@@ -301,6 +392,8 @@ module.exports = {
   deleteUser,
   getNfcCards,
   createNfcCard,
+  updateNfcCard,
+  deleteNfcCard,
   getConfig,
   updateConfig,
   getDashboardStats

@@ -2,10 +2,9 @@ import 'dart:async';
 
 import 'package:dida_ui/dida_ui.dart';
 import 'package:flutter/material.dart';
-import 'package:nfc_manager/nfc_manager.dart';
 
 import 'api.dart';
-import 'nfc.dart';
+import 'cards.dart';
 
 void main() => runApp(const AdminPhoneApp());
 
@@ -377,6 +376,19 @@ class _AdminShellState extends State<AdminShell> {
     }
   }
 
+  Future<void> _openCard(Map<String, dynamic> card) async {
+    final changed = await showDialog<bool>(
+      context: context,
+      builder: (context) => EditCardDialog(
+        token: widget.session.token,
+        card: card,
+      ),
+    );
+    if (changed == true) {
+      await _load();
+    }
+  }
+
   Future<void> _editServer() async {
     final changed = await showDialog<bool>(
       context: context,
@@ -672,7 +684,10 @@ class _AdminShellState extends State<AdminShell> {
                   ..._cards.take(3).map(
                     (card) => Padding(
                       padding: const EdgeInsets.only(bottom: 10),
-                      child: _NfcCardTile(card: card),
+                      child: _NfcCardTile(
+                        card: card,
+                        onTap: () => _openCard(card),
+                      ),
                     ),
                   ),
               ],
@@ -758,7 +773,10 @@ class _AdminShellState extends State<AdminShell> {
                   ...filtered.map(
                     (card) => Padding(
                       padding: const EdgeInsets.only(bottom: 10),
-                      child: _NfcCardTile(card: card),
+                      child: _NfcCardTile(
+                        card: card,
+                        onTap: () => _openCard(card),
+                      ),
                     ),
                   ),
               ],
@@ -916,9 +934,10 @@ class _StatTile extends StatelessWidget {
 }
 
 class _NfcCardTile extends StatelessWidget {
-  const _NfcCardTile({required this.card});
+  const _NfcCardTile({required this.card, this.onTap});
 
   final Map<String, dynamic> card;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -934,11 +953,11 @@ class _NfcCardTile extends StatelessWidget {
     final details = <String>[
       if (nickname.isNotEmpty) nickname,
       if (passengerName.isNotEmpty) passengerName,
-      if (printNumber.isNotEmpty) 'Print $printNumber',
     ];
 
     return AppCard(
       padding: const EdgeInsets.all(16),
+      onTap: onTap,
       child: Row(
         children: [
           Container(
@@ -967,15 +986,42 @@ class _NfcCardTile extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  details.isEmpty
-                      ? 'Ready to pair with a passenger'
-                      : details.join(' · '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(
+                      DidaIcons.identification,
+                      size: 13,
+                      color: DidaColors.textSecondary,
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        printNumber.isEmpty
+                            ? 'No print number'
+                            : printNumber,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: printNumber.isEmpty
+                              ? DidaColors.textSecondary
+                              : DidaColors.accent,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+                if (details.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    details.join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
               ],
             ),
           ),
@@ -1021,234 +1067,6 @@ class _ErrorNote extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class AddCardDialog extends StatefulWidget {
-  const AddCardDialog({super.key, required this.token});
-
-  final String token;
-
-  @override
-  State<AddCardDialog> createState() => _AddCardDialogState();
-}
-
-class _AddCardDialogState extends State<AddCardDialog> {
-  final _cardUIDController = TextEditingController();
-  final _printNumberController = TextEditingController();
-  final _nicknameController = TextEditingController();
-  bool _saving = false;
-  bool _scanning = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    unawaited(stopNfcSession());
-    _cardUIDController.dispose();
-    _printNumberController.dispose();
-    _nicknameController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _scan() async {
-    final availability = await checkNfcAvailability();
-    if (!mounted) return;
-
-    if (availability != NfcAvailability.enabled) {
-      setState(() {
-        _error = availability == NfcAvailability.disabled
-            ? 'NFC is turned off. Turn it on in Android settings, then scan '
-                  'again or type the UID.'
-            : 'This phone does not support NFC. Type the card UID instead.';
-      });
-      return;
-    }
-
-    setState(() {
-      _scanning = true;
-      _error = null;
-    });
-    try {
-      await startNfcSession(
-        onDiscovered: (cardUID) async {
-          await stopNfcSession();
-          if (!mounted) return;
-          setState(() {
-            _cardUIDController.text = cardUID;
-            _scanning = false;
-          });
-        },
-      );
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _scanning = false;
-        _error = 'Could not start the NFC reader. Try again.';
-      });
-    }
-  }
-
-  Future<void> _submit() async {
-    final cardUID = _cardUIDController.text.trim().toUpperCase();
-    if (cardUID.isEmpty) {
-      setState(() => _error = 'Card UID is required.');
-      return;
-    }
-
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      await Api.createNfcCard(widget.token, {
-        'cardUID': cardUID,
-        if (_printNumberController.text.trim().isNotEmpty)
-          'printNumber': _printNumberController.text.trim(),
-        'nickname': _nicknameController.text.trim(),
-      });
-      if (!mounted) return;
-      Navigator.pop(context, true);
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _error = error.toString());
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
-      child: AppCard(
-        padding: const EdgeInsets.all(22),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      color: DidaColors.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const Icon(
-                      DidaIcons.nfc,
-                      size: 23,
-                      color: DidaColors.accent,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Add NFC card',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Pre-register a card for a passenger',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              TextField(
-                controller: _cardUIDController,
-                autocorrect: false,
-                textCapitalization: TextCapitalization.characters,
-                decoration: InputDecoration(
-                  labelText: 'Card UID',
-                  hintText: '04:A3:B2:C1:D0:E5:F6',
-                  prefixIcon: const Icon(DidaIcons.nfc),
-                  suffixIcon: IconButton(
-                    onPressed: _scanning || _saving ? null : _scan,
-                    icon: const Icon(DidaIcons.scan),
-                    tooltip: 'Scan NFC card',
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _printNumberController,
-                autocorrect: false,
-                textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(
-                  labelText: 'Print number',
-                  hintText: 'Leave blank to auto-generate',
-                  prefixIcon: Icon(DidaIcons.identification),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _nicknameController,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _saving ? null : _submit(),
-                decoration: const InputDecoration(
-                  labelText: 'Nickname',
-                  hintText: 'Optional label',
-                  prefixIcon: Icon(DidaIcons.edit),
-                ),
-              ),
-              if (_scanning) ...[
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Hold the card near the back of the phone…',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              if (_error != null) ...[
-                const SizedBox(height: 14),
-                _ErrorNote(_error!),
-              ],
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  TextButton(
-                    onPressed: _saving
-                        ? null
-                        : () => Navigator.pop(context, false),
-                    child: const Text('Cancel'),
-                  ),
-                  const Spacer(),
-                  SizedBox(
-                    width: 160,
-                    child: PrimaryButton(
-                      label: 'Create card',
-                      icon: DidaIcons.check,
-                      loading: _saving,
-                      onPressed: _submit,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

@@ -123,15 +123,8 @@ const seedData = async () => {
 
     console.log('Passenger wallet created');
 
-    // Create NFC card for passenger
-    const nfcCard = await NFCCard.create({
-      cardUID: '04:A3:B2:C1:D0:E5:F6',
-      passengerId: users[3]._id,
-      nickname: 'My Blue Card',
-      isActive: true
-    });
-
-    console.log('NFC card created');
+    // NFC cards are intentionally not seeded. Admins pre-register the physical
+    // cards from the admin app so every card has a real print number.
 
     // Create routes
     const routes = await Route.create([
@@ -232,7 +225,7 @@ const seedData = async () => {
     console.log('Authority: authority@dida.com / password123');
     console.log('Passenger: passenger@dida.com / password123');
     console.log('Driver: john.driver@dida.com / password123 (Route 101, 15.00 ETB)');
-    console.log('\nTest NFC Card UID: 04:A3:B2:C1:D0:E5:F6');
+    console.log('\nNo NFC cards are seeded. Register physical cards from the admin app.');
 
     process.exit();
   } catch (error) {

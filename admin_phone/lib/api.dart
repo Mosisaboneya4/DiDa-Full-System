@@ -263,6 +263,28 @@ class Api {
     return card;
   }
 
+  static Future<Map<String, dynamic>> updateNfcCard(
+    String token,
+    String id,
+    Map<String, dynamic> cardData,
+  ) async {
+    final data = await request(
+      'PUT',
+      '/api/admin/nfc-cards/$id',
+      body: cardData,
+      token: token,
+    );
+    final card = data['data'];
+    if (card is! Map<String, dynamic>) {
+      throw const ApiException('Failed to update the card');
+    }
+    return card;
+  }
+
+  static Future<void> deleteNfcCard(String token, String id) async {
+    await request('DELETE', '/api/admin/nfc-cards/$id', token: token);
+  }
+
   static Future<Map<String, dynamic>> getDashboardStats(String token) async {
     final data = await request(
       'GET',
