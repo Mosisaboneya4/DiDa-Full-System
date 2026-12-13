@@ -109,11 +109,11 @@ const createNfcCard = async (req, res) => {
   }
 };
 
-const VALID_ROLES = ['admin', 'bus_operator', 'transport_authority', 'passenger', 'driver'];
+const CREATABLE_ROLES = ['admin', 'bus_operator', 'transport_authority'];
 
 const createUser = async (req, res) => {
   try {
-    const { fullName, email, password, role, phone, licenseNumber } = req.body;
+    const { fullName, email, password, role, phone } = req.body;
 
     if (!fullName || !email || !password || !role) {
       return res.status(400).json({
@@ -121,28 +121,16 @@ const createUser = async (req, res) => {
         message: 'Full name, email, password, and role are required'
       });
     }
-    if (!VALID_ROLES.includes(role)) {
+    if (!CREATABLE_ROLES.includes(role)) {
       return res.status(400).json({
         success: false,
-        message: `Invalid role. Allowed roles: ${VALID_ROLES.join(', ')}`
-      });
-    }
-    if (role === 'driver' && !licenseNumber) {
-      return res.status(400).json({
-        success: false,
-        message: 'License number is required for driver accounts'
+        message: `Invalid role. Allowed roles: ${CREATABLE_ROLES.join(', ')}`
       });
     }
     if (await User.findOne({ email })) {
       return res.status(409).json({
         success: false,
         message: 'Email already registered'
-      });
-    }
-    if (role === 'driver' && (await Driver.findOne({ licenseNumber }))) {
-      return res.status(409).json({
-        success: false,
-        message: 'License number already registered'
       });
     }
 
@@ -156,16 +144,6 @@ const createUser = async (req, res) => {
       role,
       phone
     });
-
-    // Driver accounts need a linked Driver document with the required
-    // license number, so they appear in the driver roster.
-    if (role === 'driver') {
-      await Driver.create({
-        userId: user._id,
-        fullName,
-        licenseNumber
-      });
-    }
 
     res.status(201).json({
       success: true,
@@ -186,16 +164,10 @@ const updateUser = async (req, res) => {
     const { id } = req.params;
     const updates = req.body;
 
-    if (updates.role && !VALID_ROLES.includes(updates.role)) {
+    if (updates.role && !CREATABLE_ROLES.includes(updates.role)) {
       return res.status(400).json({
         success: false,
-        message: `Invalid role. Allowed roles: ${VALID_ROLES.join(', ')}`
-      });
-    }
-    if (updates.role === 'driver' && !updates.licenseNumber) {
-      return res.status(400).json({
-        success: false,
-        message: 'License number is required for driver accounts'
+        message: `Invalid role. Allowed roles: ${CREATABLE_ROLES.join(', ')}`
       });
     }
 
@@ -213,23 +185,6 @@ const updateUser = async (req, res) => {
         message: 'User not found',
         data: null
       });
-    }
-
-    // Keep the linked Driver record in sync with the user role.
-    if (user.role === 'driver') {
-      let driver = await Driver.findOne({ userId: user._id });
-      if (!driver) {
-        await Driver.create({
-          userId: user._id,
-          fullName: user.fullName,
-          licenseNumber: updates.licenseNumber
-        });
-      } else if (updates.licenseNumber) {
-        driver.licenseNumber = updates.licenseNumber;
-        await driver.save();
-      }
-    } else {
-      await Driver.findOneAndDelete({ userId: user._id });
     }
 
     res.json({

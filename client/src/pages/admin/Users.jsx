@@ -32,24 +32,19 @@ const roleLabels = {
   admin: 'Admin',
   bus_operator: 'Operator',
   transport_authority: 'Authority',
-  driver: 'Driver',
-  passenger: 'Passenger',
 };
 
 const roleTones = {
   admin: 'purple',
   bus_operator: 'blue',
   transport_authority: 'amber',
-  driver: 'green',
-  passenger: 'neutral',
 };
 
 const emptyForm = {
   fullName: '',
   email: '',
   password: '',
-  role: 'driver',
-  licenseNumber: '',
+  role: 'admin',
   phone: '',
 };
 
@@ -102,7 +97,7 @@ const Users = () => {
       email: user.email || '',
       password: '',
       role: user.role || 'driver',
-      licenseNumber: user.role === 'driver' ? user.licenseNumber || '' : '',
+      role: user.role || 'admin',
       phone: user.phone || '',
     });
     setFormError('');
@@ -121,13 +116,6 @@ const Users = () => {
         role: form.role,
         phone: form.phone.trim(),
       };
-
-      if (form.role === 'driver') {
-        if (!form.licenseNumber.trim()) {
-          throw new Error('License number is required for driver accounts.');
-        }
-        payload.licenseNumber = form.licenseNumber.trim();
-      }
 
       if (!editingUser || form.password) {
         payload.password = form.password;
@@ -283,7 +271,7 @@ const Users = () => {
         description={
           editingUser
             ? 'Update the account details.'
-            : 'Create a driver, operator, authority, passenger, or admin account.'
+            : 'Create an admin, operator, or authority account.'
         }
         footer={
           <>
@@ -341,19 +329,6 @@ const Users = () => {
               ))}
             </Select>
           </Field>
-
-          {form.role === 'driver' ? (
-            <Field label="License number" htmlFor="user-licenseNumber">
-              <Input
-                id="user-licenseNumber"
-                value={form.licenseNumber}
-                onChange={(event) =>
-                  setForm({ ...form, licenseNumber: event.target.value })
-                }
-                required
-              />
-            </Field>
-          ) : null}
 
           <Field label="Phone (optional)" htmlFor="user-phone">
             <Input
