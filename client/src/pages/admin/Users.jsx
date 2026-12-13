@@ -96,7 +96,6 @@ const Users = () => {
       fullName: user.fullName || '',
       email: user.email || '',
       password: '',
-      role: user.role || 'driver',
       role: user.role || 'admin',
       phone: user.phone || '',
     });
