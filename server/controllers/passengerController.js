@@ -497,8 +497,8 @@ exports.changePassword = async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    // Google-only accounts have no password yet: allow setting one without
-    // the current password. Existing password accounts must confirm it.
+    // Accounts without a password yet (legacy sign-ins) allow setting one
+    // without the current password. Existing password accounts must confirm it.
     if (user.passwordHash) {
       if (!currentPassword) {
         return res.status(400).json({
