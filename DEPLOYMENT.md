@@ -31,6 +31,12 @@ NODE_ENV=production
 MONGODB_URI=mongodb+srv://USERNAME:PASSWORD@CLUSTER.mongodb.net/dida?retryWrites=true&w=majority
 JWT_SECRET=a-long-random-production-secret
 CLIENT_ORIGINS=https://app.yourdomain.com
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=your-email@gmail.com
+SMTP_PASS=your-gmail-app-password
+EMAIL_FROM="DiDa BUS <your-email@gmail.com>"
 ```
 
 Railway provides `PORT` automatically. The server already reads `process.env.PORT`.

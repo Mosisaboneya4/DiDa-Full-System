@@ -27,7 +27,7 @@ const login = async (req, res) => {
     if (!user.passwordHash) {
       return res.status(401).json({
         success: false,
-        message: 'This account uses Google Sign-In',
+        message: 'This account has no password set. Use "Forgot password" to create one.',
         data: null
       });
     }
@@ -57,7 +57,8 @@ const login = async (req, res) => {
           fullName: user.fullName,
           email: user.email,
           phone: user.phone || '',
-          role: user.role
+          role: user.role,
+          hasPassword: Boolean(user.passwordHash)
         }
       }
     });

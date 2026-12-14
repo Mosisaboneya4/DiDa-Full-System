@@ -338,7 +338,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          tr('passwordSetForGoogle'),
+                          tr('passwordNotSet'),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ),

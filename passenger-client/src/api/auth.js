@@ -1,7 +1,19 @@
 import api from './axios';
 
-export const register = async (fullName, email, password) => {
-  const response = await api.post('/api/passenger/register', { fullName, email, password });
+export const requestRegistrationOtp = async ({ fullName, email, password }) => {
+  const response = await api.post('/api/passenger/register/request-otp', {
+    fullName,
+    email,
+    password,
+  });
+  return response.data;
+};
+
+export const verifyRegistrationOtp = async ({ email, code }) => {
+  const response = await api.post('/api/passenger/register/verify-otp', {
+    email,
+    code,
+  });
   return response.data;
 };
 

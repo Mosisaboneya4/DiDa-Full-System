@@ -2,9 +2,21 @@ const express = require('express');
 const router = express.Router();
 const { verifyToken, requireRole } = require('../middleware/auth');
 const passengerController = require('../controllers/passengerController');
+const otpController = require('../controllers/otpController');
 
 // Public routes (no authentication required)
-router.post('/register', passengerController.register);
+
+// Email OTP registration
+router.post('/register/request-otp', otpController.requestRegistrationOtp);
+router.post('/register/resend-otp', otpController.resendRegistrationOtp);
+router.post('/register/verify-otp', otpController.verifyRegistrationOtp);
+
+// Password reset by email OTP
+router.post('/password/forgot', otpController.requestPasswordReset);
+router.post('/password/resend-otp', otpController.resendPasswordResetOtp);
+router.post('/password/verify-otp', otpController.verifyPasswordResetOtp);
+router.post('/password/reset', otpController.resetPassword);
+
 router.post('/login', passengerController.login);
 
 // Protected routes (require authentication and passenger role)

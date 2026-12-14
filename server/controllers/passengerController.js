@@ -34,65 +34,6 @@ const findCardByUID = (cardUID) => {
 };
 
 // Register
-exports.register = async (req, res) => {
-  try {
-    const fullName = String(req.body.fullName || '').trim();
-    const email = String(req.body.email || '').trim().toLowerCase();
-    const password = String(req.body.password || '');
-    const phone = String(req.body.phone || '').trim();
-
-    if (!fullName || !email || password.length < 6) {
-      return res.status(400).json({
-        success: false,
-        message: 'Full name, email, and a password of at least 6 characters are required'
-      });
-    }
-
-    // Check if user already exists
-    const existingUser = await User.findOne({ email });
-    if (existingUser) {
-      return res.status(400).json({ success: false, message: 'Email already registered' });
-    }
-
-    // Hash password
-    const passwordHash = await bcrypt.hash(password, 10);
-
-    // Create user
-    const user = await User.create({
-      fullName,
-      email,
-      phone: phone || undefined,
-      passwordHash,
-      role: 'passenger'
-    });
-
-    // Create wallet for new passenger
-    await Wallet.create({
-      passengerId: user._id,
-      balance: 0
-    });
-
-    // Generate token
-    const token = jwt.sign({ userId: user._id, role: user.role }, JWT_SECRET, { expiresIn: '24h' });
-
-    res.status(201).json({
-      success: true,
-      data: {
-        token,
-        user: {
-          id: user._id,
-          fullName: user.fullName,
-          email: user.email,
-          phone: user.phone || '',
-          role: user.role
-        }
-      }
-    });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
 // Login
 exports.login = async (req, res) => {
   try {
@@ -107,7 +48,7 @@ exports.login = async (req, res) => {
     if (!user.passwordHash) {
       return res.status(401).json({
         success: false,
-        message: 'This account uses Google Sign-In. Continue with Google instead.'
+        message: 'This account has no password set. Use "Forgot password" to create one.'
       });
     }
 
@@ -127,7 +68,8 @@ exports.login = async (req, res) => {
           fullName: user.fullName,
           email: user.email,
           phone: user.phone || '',
-          role: user.role
+          role: user.role,
+          hasPassword: Boolean(user.passwordHash)
         }
       }
     });
@@ -431,101 +373,6 @@ exports.getBusTracking = async (req, res) => {
       }));
 
     res.json({ success: true, data: buses });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
-// Google Sign-In (native app flow)
-//
-// The Flutter app obtains an ID token from Google Sign-In and posts it here.
-// We verify it with Google and then issue our own JWT.
-exports.googleSignIn = async (req, res) => {
-  try {
-    const idToken = String(req.body.idToken || '').trim();
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-
-    if (!clientId) {
-      return res.status(503).json({
-        success: false,
-        message: 'Google Sign-In is not configured on the server'
-      });
-    }
-
-    if (!idToken) {
-      return res.status(400).json({ success: false, message: 'Google ID token is required' });
-    }
-
-    const tokenResponse = await fetch(
-      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`
-    );
-    const payload = await tokenResponse.json();
-
-    if (!tokenResponse.ok || payload.aud !== clientId) {
-      return res.status(401).json({ success: false, message: 'Invalid Google token' });
-    }
-
-    const emailVerified = payload.email_verified === true || payload.email_verified === 'true';
-    if (!emailVerified) {
-      return res.status(401).json({ success: false, message: 'Google email is not verified' });
-    }
-
-    const email = String(payload.email || '').trim().toLowerCase();
-    const googleId = String(payload.sub || '');
-    const fullName = String(payload.name || payload.given_name || 'Google User').trim();
-
-    if (!email || !googleId) {
-      return res.status(400).json({
-        success: false,
-        message: 'Google account is missing an email address'
-      });
-    }
-
-    let user = await User.findOne({ googleId });
-    if (!user) {
-      user = await User.findOne({ email });
-    }
-
-    if (user) {
-      if (user.role !== 'passenger') {
-        return res.status(403).json({
-          success: false,
-          message: 'This account is not a passenger account'
-        });
-      }
-      if (!user.googleId) {
-        user.googleId = googleId;
-        await user.save();
-      }
-    } else {
-      user = await User.create({
-        fullName,
-        email,
-        googleId,
-        role: 'passenger'
-      });
-      await Wallet.create({ passengerId: user._id, balance: 0 });
-    }
-
-    const token = jwt.sign(
-      { userId: user._id, role: user.role },
-      JWT_SECRET,
-      { expiresIn: '24h' }
-    );
-
-    res.json({
-      success: true,
-      data: {
-        token,
-        user: {
-          id: user._id,
-          fullName: user.fullName,
-          email: user.email,
-          phone: user.phone || '',
-          role: user.role
-        }
-      }
-    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

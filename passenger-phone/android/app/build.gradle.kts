@@ -26,7 +26,7 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.dida.passenger_phone"
-        // Google Sign-In and biometrics both require Android 7.0 (API 24).
+        // Biometrics requires Android 7.0 (API 24).
         minSdk = 24
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

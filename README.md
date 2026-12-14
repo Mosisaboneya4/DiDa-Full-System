@@ -106,6 +106,12 @@ npm install
 MONGODB_URI=mongodb+srv://your-username:your-password@your-cluster.mongodb.net/?appName=DiDaTransit
 JWT_SECRET=your-super-secret-jwt-key-change-this-in-production
 PORT=5000
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=your-email@gmail.com
+SMTP_PASS=your-gmail-app-password
+EMAIL_FROM="DiDa BUS <your-email@gmail.com>"
 ```
 
 4. Seed the database:
@@ -201,7 +207,7 @@ npm run dev
 ### Passenger
 - Email: passenger@dida.com
 - Password: password123
-- **Note**: Passengers can also register their own accounts through the passenger app
+- **Note**: The passenger app registers new accounts via an email OTP; new seeded passengers use the password shown above.
 
 ### Driver
 - Email: john.driver@dida.com
@@ -215,8 +221,14 @@ npm run dev
 
 ### Authentication
 - `POST /api/auth/login` - Admin/Operator/Authority login
-- `POST /api/passenger/register` - Passenger registration
 - `POST /api/passenger/login` - Passenger login
+- `POST /api/passenger/register/request-otp` - Start email OTP registration
+- `POST /api/passenger/register/verify-otp` - Verify registration code
+- `POST /api/passenger/register/resend-otp` - Resend registration code
+- `POST /api/passenger/password/forgot` - Request a password reset code
+- `POST /api/passenger/password/verify-otp` - Verify the reset code
+- `POST /api/passenger/password/reset` - Set a new password
+- `POST /api/passenger/password/resend-otp` - Resend a password reset code
 - `POST /api/driver/login` - Driver login
 
 ### Passenger Routes

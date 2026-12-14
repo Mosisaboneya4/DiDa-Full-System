@@ -19,11 +19,6 @@ const userSchema = new mongoose.Schema({
     enum: ['admin', 'bus_operator', 'transport_authority', 'passenger', 'driver'],
     required: true
   },
-  googleId: {
-    type: String,
-    unique: true,
-    sparse: true
-  },
   phone: {
     type: String,
     trim: true

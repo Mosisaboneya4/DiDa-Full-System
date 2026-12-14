@@ -24,9 +24,12 @@ class ApiException implements Exception {
         return tr('invalidCredentials');
       case 'Email already registered':
         return tr('emailRegistered');
-      case 'This account uses Google Sign-In. Continue with Google instead.':
-      case 'This account uses Google Sign-In':
-        return tr('useGoogleInstead');
+      case 'This account has no password set. Use "Forgot password" to create one.':
+        return tr('noPasswordUseReset');
+      case 'Verification code has expired. Request a new one.':
+        return tr('codeExpired');
+      case 'Too many incorrect attempts. Request a new code.':
+        return tr('tooManyOtpAttempts');
       case 'Current password is incorrect':
         return tr('wrongCurrentPassword');
       case 'Current password is required':

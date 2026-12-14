@@ -13,6 +13,8 @@ const Notification = require('../models/Notification');
 const Complaint = require('../models/Complaint');
 const Route = require('../models/Route');
 const SystemConfig = require('../models/SystemConfig');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 
 const BASE_URL = process.env.API_URL || 'http://localhost:5000';
 
@@ -36,6 +38,24 @@ const AUTHORITY_EMAIL = 'authority@dida.com';
 const ADMIN_EMAIL = 'admin@dida.com';
 
 let passed = 0;
+
+const createPassenger = async ({ fullName, email }) => {
+  const password = PASSENGER_PASSWORD;
+  const passwordHash = await bcrypt.hash(password, 10);
+  const user = await User.create({
+    fullName,
+    email,
+    passwordHash,
+    role: 'passenger'
+  });
+  await Wallet.create({ passengerId: user._id, balance: 0 });
+  const token = jwt.sign(
+    { userId: user._id, role: user.role },
+    process.env.JWT_SECRET,
+    { expiresIn: '24h' }
+  );
+  return token;
+};
 
 const check = (condition, message, detail) => {
   if (!condition) {
@@ -153,15 +173,10 @@ const run = async () => {
   console.log('Cleaned previous NFC test data');
 
   console.log('\nFlow 1 - Passenger account, wallet, and card');
-  const registration = await request('POST', '/api/passenger/register', {
-    body: {
-      fullName: 'NFC Test Passenger',
-      email: PASSENGER_EMAIL,
-      password: PASSENGER_PASSWORD
-    },
-    expectedStatus: 201
+  const passengerToken = await createPassenger({
+    fullName: 'NFC Test Passenger',
+    email: PASSENGER_EMAIL
   });
-  const passengerToken = registration.body.data.token;
   check(Boolean(passengerToken), 'Passenger registration returns a JWT');
 
   const adminToken = await login('/api/auth/login', ADMIN_EMAIL);
@@ -314,15 +329,10 @@ const run = async () => {
   check(unknownTap.body.valid === false, 'Unknown card is rejected');
   check(unknownTap.body.reason === 'Card not registered', 'Unknown card returns "Card not registered"');
 
-  const drainRegistration = await request('POST', '/api/passenger/register', {
-    body: {
-      fullName: 'NFC Drain Passenger',
-      email: DRAIN_EMAIL,
-      password: PASSENGER_PASSWORD
-    },
-    expectedStatus: 201
+  const drainToken = await createPassenger({
+    fullName: 'NFC Drain Passenger',
+    email: DRAIN_EMAIL
   });
-  const drainToken = drainRegistration.body.data.token;
   await request('POST', '/api/passenger/cards/register', {
     token: drainToken,
     body: { printNumber: DRAIN_PRINT, nickname: 'Drain Card' },
@@ -528,28 +538,25 @@ const run = async () => {
   check(inactiveTap.body.valid === false, 'Deactivated card cannot be charged');
   check(inactiveTap.body.reason === 'Card not registered', 'Deactivated card returns "Card not registered"');
 
-  const dbWallet = await Wallet.findOne({ passengerId: registration.body.data.user.id });
-  check(dbWallet.balance === 50, 'Database wallet matches the API balance');
+  const mainPassenger = await User.findOne({ email: PASSENGER_EMAIL });
+  check(Boolean(mainPassenger), 'Main passenger exists in the database');
+  const dbWallet = await Wallet.findOne({ passengerId: mainPassenger._id });
+  check(dbWallet && dbWallet.balance === 50, 'Database wallet matches the API balance');
   const completedTickets = await Ticket.countDocuments({
-    passengerId: registration.body.data.user.id,
+    passengerId: mainPassenger._id,
     status: 'Completed'
   });
   check(completedTickets === 3, 'Database stores three completed tickets');
   const notificationCount = await Notification.countDocuments({
-    passengerId: registration.body.data.user.id
+    passengerId: mainPassenger._id
   });
   check(notificationCount === 3, 'Database stores three fare notifications');
 
   console.log('\nFlow 6 - Phone-to-phone token payments');
-  const phoneRegistration = await request('POST', '/api/passenger/register', {
-    body: {
-      fullName: 'NFC Phone Passenger',
-      email: PHONE_EMAIL,
-      password: PASSENGER_PASSWORD
-    },
-    expectedStatus: 201
+  const phonePassengerToken = await createPassenger({
+    fullName: 'NFC Phone Passenger',
+    email: PHONE_EMAIL
   });
-  const phonePassengerToken = phoneRegistration.body.data.token;
 
   await request('POST', '/api/passenger/wallet/topup', {
     token: phonePassengerToken,
@@ -646,15 +653,10 @@ const run = async () => {
     unknownPhoneTap.body
   );
 
-  const phoneDrainRegistration = await request('POST', '/api/passenger/register', {
-    body: {
-      fullName: 'NFC Phone Drain Passenger',
-      email: PHONE_DRAIN_EMAIL,
-      password: PASSENGER_PASSWORD
-    },
-    expectedStatus: 201
+  const phoneDrainJwt = await createPassenger({
+    fullName: 'NFC Phone Drain Passenger',
+    email: PHONE_DRAIN_EMAIL
   });
-  const phoneDrainJwt = phoneDrainRegistration.body.data.token;
 
   const phoneDrainTokenResponse = await request('POST', '/api/passenger/phone-pay/token', {
     token: phoneDrainJwt

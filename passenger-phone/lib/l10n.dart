@@ -57,22 +57,41 @@ const _strings = <String, Map<String, String>>{
     'signIn': 'Sign in',
     'alreadyHaveAccount': 'Already have an account? Sign in',
     'newToDida': 'New to DiDa? Create an account',
-    'continueWithGoogle': 'Continue with Google',
-    'orContinueWith': 'or continue with',
     'fieldRequired': 'This field is required',
     'invalidEmail': 'Enter a valid email address',
     'passwordTooShort': 'Password must be at least 6 characters',
     'invalidCredentials': 'Invalid email or password',
     'emailRegistered': 'This email is already registered',
-    'useGoogleInstead':
-        'This account uses Google Sign-In. Continue with Google instead.',
+    'noPasswordUseReset':
+        'This account has no password set. Use "Forgot password" to create one.',
     'wrongCurrentPassword': 'Current password is incorrect',
-    'googleNotConfigured':
-        'Google Sign-In is not configured for this build. Add GOOGLE_WEB_CLIENT_ID to enable it.',
-    'googleFailed': 'Google Sign-In failed. Please try again.',
-    'googleUnsupported': 'Google Sign-In is not available on this platform.',
-    'googleCancelled': 'Google Sign-In was cancelled.',
-    'googleNoToken': 'Google did not return an ID token. Please try again.',
+    'forgotPassword': 'Forgot password?',
+    'forgotPasswordSubtitle':
+        'We will email you a code to reset your password',
+    'newPasswordSubtitle': 'Choose a new password for your account',
+    'sendVerificationCode': 'Send verification code',
+    'verifyAndCreate': 'Verify and create account',
+    'sendResetCode': 'Send reset code',
+    'verifyCode': 'Verify code',
+    'resetPassword': 'Reset password',
+    'verifyCodeSubtitle': 'Enter the 6-digit code we emailed you',
+    'verificationCode': 'Verification code',
+    'invalidCode': 'Enter the 6-digit code from your email',
+    'otpSentTo':
+        'We sent a 6-digit code to {email}. Check your spam folder if it does not arrive.',
+    'resetCodeSentTo':
+        'If {email} is registered, a code is on its way. Check your spam folder.',
+    'codeResentTo': 'A new code was sent to {email}.',
+    'resendCode': 'Resend code',
+    'resendCodeIn': 'Resend in {seconds}s',
+    'changeEmail': 'Use a different email',
+    'backToSignIn': 'Back to sign in',
+    'codeVerified': 'Code verified. Choose a new password.',
+    'passwordResetDone':
+        'Password updated. Sign in with your new password.',
+    'codeExpired': 'The code expired. Request a new one.',
+    'tooManyOtpAttempts':
+        'Too many incorrect attempts. Request a new code.',
     'nfcSettingsFailed':
         'Could not open NFC settings. Open Settings > NFC and turn it on.',
 
@@ -231,8 +250,8 @@ const _strings = <String, Map<String, String>>{
     'newPassword': 'New password',
     'confirmNewPassword': 'Confirm new password',
     'passwordChanged': 'Password changed',
-    'passwordSetForGoogle':
-        'This account uses Google Sign-In. Set a password to also sign in with email.',
+    'passwordNotSet':
+        'This account does not have a password yet. Set one to also sign in with email.',
     'passwordsDoNotMatch': 'Passwords do not match',
     'currentPasswordRequired': 'Enter your current password',
 
@@ -360,21 +379,38 @@ const _strings = <String, Map<String, String>>{
     'signIn': 'ይግቡ',
     'alreadyHaveAccount': 'መለያ አለዎት? ይግቡ',
     'newToDida': 'ዲዳ አዲስ ነው? መለያ ይፍጠሩ',
-    'continueWithGoogle': 'በGoogle ይቀጥሉ',
-    'orContinueWith': 'ወይም በዚህ ይቀጥሉ',
     'fieldRequired': 'ይህ መስክ ያስፈልጋል',
     'invalidEmail': 'ትክክለኛ ኢሜይል ያስገቡ',
     'passwordTooShort': 'የይለፍ ቃል ቢያንስ 6 ፊደላት መሆን አለበት',
     'invalidCredentials': 'ኢሜይል ወይም የይለፍ ቃል ትክክል አይደለም',
     'emailRegistered': 'ይህ ኢሜይል አስቀድሞ ተመዝግቧል',
-    'useGoogleInstead': 'ይህ መለያ በGoogle ይገባል። በGoogle ይቀጥሉ።',
+    'noPasswordUseReset':
+        'ይህ መለያ የይለፍ ቃል የለውም። "የይለፍ ቃል ረሱ?" በመጠቀም ይፍጠሩ።',
     'wrongCurrentPassword': 'የአሁኑ የይለፍ ቃል ትክክል አይደለም',
-    'googleNotConfigured':
-        'በዚህ ግንባታ ውስጥ Google መግቢያ አልተዘጋጀም። GOOGLE_WEB_CLIENT_ID ያክሉ።',
-    'googleFailed': 'በGoogle መግባት አልተሳካም። እባክዎ እንደገና ይሞክሩ።',
-    'googleUnsupported': 'Google መግቢያ በዚህ መሳሪያ አይገኝም።',
-    'googleCancelled': 'የGoogle መግቢያ ተሰርዟል።',
-    'googleNoToken': 'Google የመለያ ማረጋገጫ አልመለሰም። እባክዎ እንደገና ይሞክሩ።',
+    'forgotPassword': 'የይለፍ ቃል ረሱ?',
+    'forgotPasswordSubtitle': 'የይለፍ ቃልዎን ለመቀየር ኮድ በኢሜይል እንልካለን',
+    'newPasswordSubtitle': 'ለመለያዎ አዲስ የይለፍ ቃል ይምረጡ',
+    'sendVerificationCode': 'የማረጋገጫ ኮድ ላክ',
+    'verifyAndCreate': 'አረጋግጥና መለያ ፍጠር',
+    'sendResetCode': 'የመቀየሪያ ኮድ ላክ',
+    'verifyCode': 'ኮድ አረጋግጥ',
+    'resetPassword': 'የይለፍ ቃል ቀይር',
+    'verifyCodeSubtitle': 'በኢሜይል የተላከውን ባለ 6 አሃዝ ኮድ ያስገቡ',
+    'verificationCode': 'የማረጋገጫ ኮድ',
+    'invalidCode': 'በኢሜይል የተላከውን ባለ 6 አሃዝ ኮድ ያስገቡ',
+    'otpSentTo':
+        'ወደ {email} ባለ 6 አሃዝ ኮድ ልከናል። ካልደረሰዎት የስፓም ሳጥንዎን ይመልከቱ።',
+    'resetCodeSentTo':
+        '{email} ከተመዘገበ፣ ኮድ በመንገድ ላይ ነው። የስፓም ሳጥንዎን ይመልከቱ።',
+    'codeResentTo': 'አዲስ ኮድ ወደ {email} ተልኳል።',
+    'resendCode': 'ኮድ እንደገና ላክ',
+    'resendCodeIn': 'በ{seconds} ሰከንድ እንደገና ላክ',
+    'changeEmail': 'ሌላ ኢሜይል ተጠቀም',
+    'backToSignIn': 'ወደ መግቢያ ተመለስ',
+    'codeVerified': 'ኮድ ተረጋግጧል። አዲስ የይለፍ ቃል ይምረጡ።',
+    'passwordResetDone': 'የይለፍ ቃል ተቀይሯል። በአዲሱ የይለፍ ቃል ይግቡ።',
+    'codeExpired': 'ኮዱ ጊዜው አልፎበታል። አዲስ ኮድ ይጠይቁ።',
+    'tooManyOtpAttempts': 'ብዙ የተሳሳቱ ሙከራዎች። አዲስ ኮድ ይጠይቁ።',
     'nfcSettingsFailed': 'የNFC ቅንብሮችን መክፈት አልተቻለም። ቅንብሮች > NFC ን ከፍተው ያብሩት።',
 
     // Navigation
@@ -521,7 +557,7 @@ const _strings = <String, Map<String, String>>{
     'newPassword': 'አዲስ የይለፍ ቃል',
     'confirmNewPassword': 'አዲሱን የይለፍ ቃል ያረጋግጡ',
     'passwordChanged': 'የይለፍ ቃል ተቀይሯል',
-    'passwordSetForGoogle': 'ይህ መለያ በGoogle ይገባል። በኢሜይልም ለመግባት የይለፍ ቃል ያዘጋጁ።',
+    'passwordNotSet': 'ይህ መለያ እስካሁን የይለፍ ቃል የለውም። በኢሜይልም ለመግባት አንድ ይፍጠሩ።',
     'passwordsDoNotMatch': 'የይለፍ ቃላቱ አይመሳሰሉም',
     'currentPasswordRequired': 'የአሁኑን የይለፍ ቃል ያስገቡ',
 
