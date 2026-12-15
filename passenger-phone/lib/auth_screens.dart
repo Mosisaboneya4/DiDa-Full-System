@@ -91,7 +91,7 @@ class _AuthPageState extends State<AuthPage> {
       case _AuthMode.login:
         return tr('signIn');
       case _AuthMode.register:
-        return tr('sendVerificationCode');
+        return tr('register');
       case _AuthMode.verifyRegister:
         return tr('verifyAndCreate');
       case _AuthMode.forgotPassword:

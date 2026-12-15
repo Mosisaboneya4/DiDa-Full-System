@@ -69,7 +69,7 @@ const _strings = <String, Map<String, String>>{
     'forgotPasswordSubtitle':
         'We will email you a code to reset your password',
     'newPasswordSubtitle': 'Choose a new password for your account',
-    'sendVerificationCode': 'Send verification code',
+    'register': 'Register',
     'verifyAndCreate': 'Verify and create account',
     'sendResetCode': 'Send reset code',
     'verifyCode': 'Verify code',
@@ -390,7 +390,7 @@ const _strings = <String, Map<String, String>>{
     'forgotPassword': 'የይለፍ ቃል ረሱ?',
     'forgotPasswordSubtitle': 'የይለፍ ቃልዎን ለመቀየር ኮድ በኢሜይል እንልካለን',
     'newPasswordSubtitle': 'ለመለያዎ አዲስ የይለፍ ቃል ይምረጡ',
-    'sendVerificationCode': 'የማረጋገጫ ኮድ ላክ',
+    'register': 'ይዘርት',
     'verifyAndCreate': 'አረጋግጥና መለያ ፍጠር',
     'sendResetCode': 'የመቀየሪያ ኮድ ላክ',
     'verifyCode': 'ኮድ አረጋግጥ',

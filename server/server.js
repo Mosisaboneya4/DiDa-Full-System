@@ -1,9 +1,12 @@
 const express = require('express');
+const path = require('path');
 const dotenv = require('dotenv');
 const cors = require('cors');
 const connectDB = require('./config/db');
 
-dotenv.config();
+// Load server/.env even when the server is started from the repo root
+// (for example: node server/server.js).
+dotenv.config({ path: path.resolve(__dirname, '.env') });
 
 if (!process.env.JWT_SECRET) {
   console.error('JWT_SECRET must be configured');
