@@ -1,5 +1,13 @@
 import React, { useEffect } from 'react';
-import { AlertIcon, CheckIcon, SearchIcon, XIcon } from './icons';
+import {
+  AlertIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CheckIcon,
+  SearchIcon,
+  SortIcon,
+  XIcon,
+} from './icons';
 
 export const cn = (...classes) => classes.filter(Boolean).join(' ');
 
@@ -183,15 +191,64 @@ export const Table = ({ className, children }) => (
   </table>
 );
 
-export const Th = ({ className, children }) => (
+export const Th = ({ className, children, ...props }) => (
   <th
     className={cn(
       'whitespace-nowrap border-b border-line bg-surface-2/70 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted',
       className
     )}
+    {...props}
   >
     {children}
   </th>
+);
+
+export const SortableTh = ({ sortKey, sort, onSort, align = 'left', className, children }) => {
+  const active = sort?.key === sortKey;
+  const Icon = active ? (sort.direction === 'desc' ? ArrowDownIcon : ArrowUpIcon) : SortIcon;
+
+  return (
+    <Th
+      className={className}
+      aria-sort={active ? (sort.direction === 'desc' ? 'descending' : 'ascending') : 'none'}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        className={cn(
+          'inline-flex items-center gap-1.5 whitespace-nowrap uppercase tracking-wider transition-colors hover:text-ink',
+          align === 'right' && 'w-full justify-end',
+          active && 'text-ink'
+        )}
+      >
+        <span>{children}</span>
+        <Icon
+          className={cn(
+            'h-3 w-3 shrink-0',
+            active ? 'text-primary dark:text-accent' : 'text-faint'
+          )}
+        />
+      </button>
+    </Th>
+  );
+};
+
+export const TableFilter = ({ label, value, onChange, options, className }) => (
+  <select
+    aria-label={label}
+    value={value}
+    onChange={onChange}
+    className={cn(
+      'h-8 w-auto rounded-md border border-line bg-surface px-2.5 pr-7 text-xs text-ink shadow-sm outline-none transition focus:border-primary/60 focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-muted',
+      className
+    )}
+  >
+    {options.map((option) => (
+      <option key={option.value} value={option.value}>
+        {option.label}
+      </option>
+    ))}
+  </select>
 );
 
 export const Td = ({ className, children, colSpan }) => (

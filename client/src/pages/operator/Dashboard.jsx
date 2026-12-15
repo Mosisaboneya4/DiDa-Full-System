@@ -46,20 +46,40 @@ const OperatorDashboard = () => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+
     const fetchStats = async () => {
       try {
         const response = await getDashboardStats();
-        if (response.success) {
+        if (active && response.success) {
           setStats(response.data);
         }
       } catch (error) {
         console.error('Failed to fetch stats:', error);
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        fetchStats();
       }
     };
 
     fetchStats();
+    const interval = window.setInterval(refreshIfVisible, 15000);
+    window.addEventListener('focus', fetchStats);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', fetchStats);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
   }, []);
 
   return (

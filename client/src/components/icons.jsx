@@ -200,6 +200,25 @@ export const ArrowRightIcon = (props) => (
   </Icon>
 );
 
+export const ArrowUpIcon = (props) => (
+  <Icon {...props}>
+    <path d="M12 19V5M6 11l6-6 6 6" />
+  </Icon>
+);
+
+export const ArrowDownIcon = (props) => (
+  <Icon {...props}>
+    <path d="M12 5v14M6 13l6 6 6-6" />
+  </Icon>
+);
+
+export const SortIcon = (props) => (
+  <Icon {...props}>
+    <path d="M8 7h8M8 12h6M8 17h4" />
+    <path d="M17 10v9M14.5 16.5 17 19l2.5-2.5" />
+  </Icon>
+);
+
 export const CheckIcon = (props) => (
   <Icon {...props}>
     <path d="m5 12 4 4L19 6" />
