@@ -32,12 +32,14 @@ const roleLabels = {
   admin: 'Admin',
   bus_operator: 'Operator',
   transport_authority: 'Authority',
+  driver: 'Driver',
 };
 
 const roleTones = {
   admin: 'purple',
   bus_operator: 'blue',
   transport_authority: 'amber',
+  driver: 'red',
 };
 
 const emptyForm = {
@@ -46,6 +48,7 @@ const emptyForm = {
   password: '',
   role: 'admin',
   phone: '',
+  licenseNumber: '',
 };
 
 const Users = () => {
@@ -98,6 +101,7 @@ const Users = () => {
       password: '',
       role: user.role || 'admin',
       phone: user.phone || '',
+      licenseNumber: user.licenseNumber || '',
     });
     setFormError('');
     setShowModal(true);
@@ -114,6 +118,7 @@ const Users = () => {
         email: form.email.trim(),
         role: form.role,
         phone: form.phone.trim(),
+        licenseNumber: form.licenseNumber.trim(),
       };
 
       if (!editingUser || form.password) {
@@ -140,6 +145,35 @@ const Users = () => {
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleActive = async (user) => {
+    const nextActive = user.isActive === false;
+    const action = nextActive ? 'Activate' : 'Deactivate';
+
+    if (!window.confirm(`${action} ${user.fullName}?`)) {
+      return;
+    }
+
+    try {
+      const response = await updateUser(user._id, { isActive: nextActive });
+      if (!response.success) {
+        throw new Error(response.message || `Failed to ${action.toLowerCase()} the account.`);
+      }
+      setNotice({
+        tone: 'success',
+        message: `${user.fullName} ${nextActive ? 'activated' : 'deactivated'}.`,
+      });
+      await fetchUsers();
+    } catch (error) {
+      setNotice({
+        tone: 'error',
+        message:
+          error?.response?.data?.message ||
+          error?.message ||
+          `Failed to ${action.toLowerCase()} the account.`,
+      });
     }
   };
 
@@ -239,10 +273,9 @@ const Users = () => {
                         </Badge>
                       </Td>
                       <Td>
-                        <span className="inline-flex items-center gap-1.5 text-xs text-muted">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                          Active
-                        </span>
+                        <Badge tone={user.isActive === false ? 'neutral' : 'green'} dot>
+                          {user.isActive === false ? 'Inactive' : 'Active'}
+                        </Badge>
                       </Td>
                       <Td className="whitespace-nowrap text-xs text-muted">
                         {new Date(user.createdAt).toLocaleDateString()}
@@ -252,6 +285,13 @@ const Users = () => {
                           <Button size="sm" variant="secondary" onClick={() => openEdit(user)}>
                             <PencilIcon className="h-3.5 w-3.5" />
                             Edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => handleToggleActive(user)}
+                          >
+                            {user.isActive === false ? 'Activate' : 'Deactivate'}
                           </Button>
                           <Button size="sm" variant="danger" onClick={() => handleDelete(user)}>
                             <TrashIcon className="h-3.5 w-3.5" />
@@ -275,7 +315,7 @@ const Users = () => {
         description={
           editingUser
             ? 'Update the account details.'
-            : 'Create an admin, operator, or authority account.'
+            : 'Create an admin, operator, authority, or driver account.'
         }
         footer={
           <>
@@ -333,6 +373,17 @@ const Users = () => {
               ))}
             </Select>
           </Field>
+
+          {form.role === 'driver' ? (
+            <Field label="License number" htmlFor="user-licenseNumber">
+              <Input
+                id="user-licenseNumber"
+                value={form.licenseNumber}
+                onChange={(event) => setForm({ ...form, licenseNumber: event.target.value })}
+                required
+              />
+            </Field>
+          ) : null}
 
           <Field label="Phone (optional)" htmlFor="user-phone">
             <Input

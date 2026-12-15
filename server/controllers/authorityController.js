@@ -3,6 +3,35 @@ const Bus = require('../models/Bus');
 const Complaint = require('../models/Complaint');
 const Ticket = require('../models/Ticket');
 
+const parseStops = (value) => {
+  if (Array.isArray(value)) return value.map((v) => String(v).trim()).filter(Boolean);
+  if (typeof value === 'string') return value.split(',').map((v) => v.trim()).filter(Boolean);
+  return [];
+};
+
+const missingRouteFields = (body) => {
+  const missing = [];
+  if (!body.routeName || !String(body.routeName).trim()) missing.push('routeName');
+  if (!body.startStop || !String(body.startStop).trim()) missing.push('startStop');
+  if (!body.endStop || !String(body.endStop).trim()) missing.push('endStop');
+  const fareAmount = Number(body.fareAmount);
+  if (body.fareAmount === undefined || body.fareAmount === null || !Number.isFinite(fareAmount) || fareAmount < 0) missing.push('fareAmount');
+  return missing;
+};
+
+const missingBusFields = (body) => {
+  const missing = [];
+  if (!body.plateNumber || !String(body.plateNumber).trim()) missing.push('plateNumber');
+  if (typeof body.capacity !== 'number' || !Number.isInteger(body.capacity) || body.capacity < 1) missing.push('capacity');
+  if (!['Active', 'Inactive'].includes(body.status)) missing.push('status');
+  return missing;
+};
+
+// A saved route is assigned to every bus that does not have a route yet.
+const assignRouteToUnassignedBuses = async (routeId) => {
+  await Bus.updateMany({ assignedRouteId: null }, { $set: { assignedRouteId: routeId } });
+};
+
 const getRoutes = async (req, res) => {
   try {
     const routes = await Route.find();
@@ -22,6 +51,16 @@ const getRoutes = async (req, res) => {
 
 const createRoute = async (req, res) => {
   try {
+    const missing = missingRouteFields(req.body);
+    if (missing.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide all route fields: route name, start stop, end stop, intermediate stops, and fare amount.',
+        missing,
+        data: null
+      });
+    }
+
     if (await Route.findOne({ routeName: req.body.routeName })) {
       return res.status(409).json({
         success: false,
@@ -30,7 +69,12 @@ const createRoute = async (req, res) => {
       });
     }
 
-    const route = await Route.create(req.body);
+    const route = await Route.create({
+      ...req.body,
+      stops: parseStops(req.body.stops)
+    });
+    await assignRouteToUnassignedBuses(route._id);
+
     res.status(201).json({
       success: true,
       message: 'Route created successfully',
@@ -48,22 +92,30 @@ const createRoute = async (req, res) => {
 const updateRoute = async (req, res) => {
   try {
     const { id } = req.params;
+    const updates = req.body;
 
-    if (req.body.routeName) {
-      const existing = await Route.findOne({
-        routeName: req.body.routeName,
-        _id: { $ne: id }
+    const missing = missingRouteFields({ routeName: updates.routeName, startStop: updates.startStop, endStop: updates.endStop, fareAmount: updates.fareAmount });
+    if (missing.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide all route fields: route name, start stop, end stop, intermediate stops, and fare amount.',
+        missing,
+        data: null
       });
-      if (existing) {
-        return res.status(409).json({
-          success: false,
-          message: 'Route name already exists',
-          data: null
-        });
-      }
     }
 
-    const route = await Route.findByIdAndUpdate(id, req.body, { new: true });
+    if (updates.routeName && (await Route.findOne({ routeName: updates.routeName, _id: { $ne: id } }))) {
+      return res.status(409).json({
+        success: false,
+        message: 'Route name already exists',
+        data: null
+      });
+    }
+
+    const route = await Route.findByIdAndUpdate(id, {
+      ...updates,
+      ...(updates.stops !== undefined ? { stops: parseStops(updates.stops) } : {})
+    }, { new: true });
 
     if (!route) {
       return res.status(404).json({
@@ -72,6 +124,8 @@ const updateRoute = async (req, res) => {
         data: null
       });
     }
+
+    await assignRouteToUnassignedBuses(route._id);
 
     res.json({
       success: true,
@@ -157,10 +211,79 @@ const updateFare = async (req, res) => {
 
 const registerBus = async (req, res) => {
   try {
-    const bus = await Bus.create(req.body);
+    const missing = missingBusFields(req.body);
+    if (missing.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide all bus fields: plate number, capacity, and status.',
+        missing,
+        data: null
+      });
+    }
+
+    const plateNumber = String(req.body.plateNumber).trim();
+    if (await Bus.findOne({ plateNumber })) {
+      return res.status(409).json({
+        success: false,
+        message: 'Plate number already registered',
+        data: null
+      });
+    }
+
+    const bus = await Bus.create({
+      plateNumber,
+      capacity: req.body.capacity,
+      status: req.body.status
+    });
     res.status(201).json({
       success: true,
       message: 'Bus registered successfully',
+      data: bus
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message,
+      data: null
+    });
+  }
+};
+
+const assignRouteToBus = async (req, res) => {
+  try {
+    const { busId, routeId } = req.body;
+    if (!busId || !routeId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Bus id and route id are required',
+        data: null
+      });
+    }
+
+    const bus = await Bus.findById(busId);
+    if (!bus) {
+      return res.status(404).json({
+        success: false,
+        message: 'Bus not found',
+        data: null
+      });
+    }
+
+    const route = await Route.findById(routeId);
+    if (!route) {
+      return res.status(404).json({
+        success: false,
+        message: 'Route not found',
+        data: null
+      });
+    }
+
+    bus.assignedRouteId = route._id;
+    await bus.save();
+
+    res.json({
+      success: true,
+      message: 'Route assigned to bus successfully',
       data: bus
     });
   } catch (error) {
@@ -288,6 +411,7 @@ module.exports = {
   deleteRoute,
   updateFare,
   registerBus,
+  assignRouteToBus,
   getAuthorityBuses,
   getReports,
   getDashboardStats

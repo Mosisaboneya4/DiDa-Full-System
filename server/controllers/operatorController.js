@@ -30,7 +30,51 @@ const getBuses = async (req, res) => {
 const updateBus = async (req, res) => {
   try {
     const { id } = req.params;
-    const bus = await Bus.findByIdAndUpdate(id, req.body, { new: true })
+    const { plateNumber, capacity, status } = req.body;
+
+    // Bus operators may only maintain basic bus details. Route and driver
+    // assignment stay with the authority and operator assignment endpoints.
+    const updates = {};
+    if (plateNumber !== undefined) {
+      if (!String(plateNumber).trim()) {
+        return res.status(400).json({
+          success: false,
+          message: 'Plate number is required',
+          data: null
+        });
+      }
+      updates.plateNumber = String(plateNumber).trim();
+    }
+    if (capacity !== undefined) {
+      if (!Number.isInteger(capacity) || capacity < 1) {
+        return res.status(400).json({
+          success: false,
+          message: 'Capacity must be a whole number greater than zero',
+          data: null
+        });
+      }
+      updates.capacity = capacity;
+    }
+    if (status !== undefined) {
+      if (!['Active', 'Inactive'].includes(status)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Status must be Active or Inactive',
+          data: null
+        });
+      }
+      updates.status = status;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Provide plate number, capacity, or status to update',
+        data: null
+      });
+    }
+
+    const bus = await Bus.findByIdAndUpdate(id, updates, { new: true })
       .populate('assignedDriverId', 'fullName licenseNumber isOnline')
       .populate('assignedRouteId', 'routeName startStop endStop');
 
@@ -93,9 +137,22 @@ const assignDriverToBus = async (req, res) => {
       });
     }
 
-    // Keep assignments consistent: a driver can only belong to one bus.
+    // A driver can only belong to one bus.
     if (driver.assignedBusId && String(driver.assignedBusId) !== String(bus._id)) {
-      await Bus.findByIdAndUpdate(driver.assignedBusId, { $set: { assignedDriverId: null } });
+      return res.status(409).json({
+        success: false,
+        message: 'Driver is already assigned to another bus. Choose a different driver.',
+        data: null
+      });
+    }
+
+    // A bus can only have one driver. Replacing the driver releases the
+    // previous driver from this bus.
+    if (bus.assignedDriverId && String(bus.assignedDriverId) !== String(driver._id)) {
+      await Driver.updateOne(
+        { _id: bus.assignedDriverId, assignedBusId: bus._id },
+        { $set: { assignedBusId: null } }
+      );
     }
 
     driver.assignedBusId = bus._id;
@@ -347,63 +404,10 @@ const getDashboardStats = async (req, res) => {
   }
 };
 
-const createDriver = async (req, res) => {
-  try {
-    const { fullName, email, password, licenseNumber } = req.body;
-
-    if (!fullName || !email || !password || !licenseNumber) {
-      return res.status(400).json({
-        success: false,
-        message: 'Full name, email, password, and license number are required'
-      });
-    }
-    if (await User.findOne({ email })) {
-      return res.status(409).json({
-        success: false,
-        message: 'Email already registered'
-      });
-    }
-    if (await Driver.findOne({ licenseNumber })) {
-      return res.status(409).json({
-        success: false,
-        message: 'License number already registered'
-      });
-    }
-
-    const bcrypt = require('bcryptjs');
-    const passwordHash = await bcrypt.hash(password, 10);
-
-    const user = await User.create({
-      fullName,
-      email,
-      passwordHash,
-      role: 'driver'
-    });
-    const driver = await Driver.create({
-      userId: user._id,
-      fullName,
-      licenseNumber
-    });
-
-    res.status(201).json({
-      success: true,
-      message: 'Driver created successfully',
-      data: driver
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-      data: null
-    });
-  }
-};
-
 module.exports = {
   getBuses,
   updateBus,
   getDrivers,
-  createDriver,
   assignDriverToBus,
   getRevenue,
   getComplaints,

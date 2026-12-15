@@ -5,7 +5,6 @@ const {
   getBuses,
   updateBus,
   getDrivers,
-  createDriver,
   assignDriverToBus,
   getRevenue,
   getComplaints,
@@ -20,7 +19,6 @@ router.get('/buses', getBuses);
 router.put('/buses/:id', updateBus);
 
 router.get('/drivers', getDrivers);
-router.post('/drivers', createDriver);
 router.post('/assign-driver', assignDriverToBus);
 
 router.get('/revenue', getRevenue);

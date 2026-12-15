@@ -251,6 +251,9 @@ npm run dev
 ### Admin Routes
 - `GET /api/admin/dashboard` - Get dashboard statistics
 - `GET /api/admin/users` - List all users
+- `POST /api/admin/users` - Create a user (roles: admin, bus_operator, transport_authority, driver)
+- `PUT /api/admin/users/:id` - Update a user
+- `DELETE /api/admin/users/:id` - Delete a user
 - `POST /api/admin/config` - Update system configuration
 
 ### Operator Routes
@@ -263,6 +266,10 @@ npm run dev
 - `GET /api/authority/dashboard` - Get authority dashboard
 - `GET /api/authority/routes` - List routes
 - `POST /api/authority/routes` - Create route
+- `PUT /api/authority/routes/:id` - Update route
+- `GET /api/authority/buses` - List buses
+- `POST /api/authority/buses` - Register bus
+- `POST /api/authority/assign-route` - Assign a route to a bus
 - `GET /api/authority/fares` - View fares
 - `POST /api/authority/fares` - Update fares
 

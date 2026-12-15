@@ -24,6 +24,14 @@ const login = async (req, res) => {
       });
     }
 
+    if (user.isActive === false) {
+      return res.status(403).json({
+        success: false,
+        message: 'This account has been deactivated. Contact an administrator.',
+        data: null
+      });
+    }
+
     if (!user.passwordHash) {
       return res.status(401).json({
         success: false,

@@ -205,11 +205,23 @@ const deleteNfcCard = async (req, res) => {
   }
 };
 
-const CREATABLE_ROLES = ['admin', 'bus_operator', 'transport_authority'];
+const CREATABLE_ROLES = ['admin', 'bus_operator', 'transport_authority', 'driver'];
+
+const unassignDriverFromBus = async (driver) => {
+  if (!driver) return;
+  if (driver.assignedBusId) {
+    await Bus.updateOne(
+      { _id: driver.assignedBusId, assignedDriverId: driver._id },
+      { $set: { assignedDriverId: null } }
+    );
+  }
+  driver.assignedBusId = null;
+  await driver.save();
+};
 
 const createUser = async (req, res) => {
   try {
-    const { fullName, email, password, role, phone } = req.body;
+    const { fullName, email, password, role, phone, licenseNumber } = req.body;
 
     if (!fullName || !email || !password || !role) {
       return res.status(400).json({
@@ -223,10 +235,24 @@ const createUser = async (req, res) => {
         message: `Invalid role. Allowed roles: ${CREATABLE_ROLES.join(', ')}`
       });
     }
+
+    const normalizedLicense = licenseNumber ? String(licenseNumber).trim() : '';
+    if (role === 'driver' && !normalizedLicense) {
+      return res.status(400).json({
+        success: false,
+        message: 'License number is required for driver accounts'
+      });
+    }
     if (await User.findOne({ email })) {
       return res.status(409).json({
         success: false,
         message: 'Email already registered'
+      });
+    }
+    if (role === 'driver' && (await Driver.findOne({ licenseNumber: normalizedLicense }))) {
+      return res.status(409).json({
+        success: false,
+        message: 'License number already registered'
       });
     }
 
@@ -238,8 +264,24 @@ const createUser = async (req, res) => {
       email,
       passwordHash,
       role,
-      phone
+      phone,
+      isActive: true
     });
+
+    // Driver accounts have a linked Driver record. Do not leave a half-created
+    // account behind if the driver record cannot be saved.
+    if (role === 'driver') {
+      try {
+        await Driver.create({
+          userId: user._id,
+          fullName,
+          licenseNumber: normalizedLicense
+        });
+      } catch (error) {
+        await User.deleteOne({ _id: user._id });
+        throw error;
+      }
+    }
 
     res.status(201).json({
       success: true,
@@ -258,7 +300,23 @@ const createUser = async (req, res) => {
 const updateUser = async (req, res) => {
   try {
     const { id } = req.params;
-    const updates = req.body;
+    const existing = await User.findById(id);
+
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found',
+        data: null
+      });
+    }
+
+    const updates = {};
+    for (const field of ['fullName', 'email', 'phone', 'role']) {
+      if (req.body[field] !== undefined) updates[field] = req.body[field];
+    }
+    if (req.body.isActive !== undefined) {
+      updates.isActive = req.body.isActive === true || req.body.isActive === 'true';
+    }
 
     if (updates.role && !CREATABLE_ROLES.includes(updates.role)) {
       return res.status(400).json({
@@ -267,20 +325,70 @@ const updateUser = async (req, res) => {
       });
     }
 
-    if (updates.password) {
+    if (updates.email && (await User.findOne({ email: updates.email, _id: { $ne: id } }))) {
+      return res.status(409).json({
+        success: false,
+        message: 'Email already registered'
+      });
+    }
+
+    const nextRole = updates.role || existing.role;
+    const normalizedLicense = req.body.licenseNumber
+      ? String(req.body.licenseNumber).trim()
+      : '';
+    const existingDriver = await Driver.findOne({ userId: id });
+
+    if (nextRole === 'driver' && !existingDriver && !normalizedLicense) {
+      return res.status(400).json({
+        success: false,
+        message: 'License number is required for driver accounts'
+      });
+    }
+
+    if (normalizedLicense) {
+      const duplicateLicense = await Driver.findOne({
+        licenseNumber: normalizedLicense,
+        userId: { $ne: id }
+      });
+      if (duplicateLicense) {
+        return res.status(409).json({
+          success: false,
+          message: 'License number already registered'
+        });
+      }
+    }
+
+    if (req.body.password) {
       const bcrypt = require('bcryptjs');
-      updates.passwordHash = await bcrypt.hash(updates.password, 10);
-      delete updates.password;
+      updates.passwordHash = await bcrypt.hash(req.body.password, 10);
     }
 
     const user = await User.findByIdAndUpdate(id, updates, { new: true }).select('-passwordHash');
-    
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: 'User not found',
-        data: null
-      });
+
+    // Keep the linked Driver record in sync with the user role.
+    if (user.role === 'driver') {
+      let driver = existingDriver;
+      if (!driver) {
+        driver = await Driver.create({
+          userId: id,
+          fullName: user.fullName,
+          licenseNumber: normalizedLicense
+        });
+      } else {
+        driver.fullName = user.fullName;
+        if (normalizedLicense) {
+          driver.licenseNumber = normalizedLicense;
+        }
+        await driver.save();
+      }
+
+      // A deactivated driver must not keep a bus assigned.
+      if (user.isActive === false) {
+        await unassignDriverFromBus(driver);
+      }
+    } else if (existing.role === 'driver') {
+      await unassignDriverFromBus(existingDriver);
+      await Driver.findOneAndDelete({ userId: id });
     }
 
     res.json({
@@ -300,7 +408,7 @@ const updateUser = async (req, res) => {
 const deleteUser = async (req, res) => {
   try {
     const { id } = req.params;
-    const user = await User.findByIdAndDelete(id);
+    const user = await User.findById(id);
 
     if (!user) {
       return res.status(404).json({
@@ -310,9 +418,15 @@ const deleteUser = async (req, res) => {
       });
     }
 
-    // Driver accounts have a linked Driver record; remove it too so the
-    // driver roster does not keep an orphan.
-    await Driver.findOneAndDelete({ userId: id });
+    // Driver accounts have a linked Driver record; release any assigned bus
+    // and remove the record so the roster does not keep an orphan.
+    if (user.role === 'driver') {
+      const driver = await Driver.findOne({ userId: id });
+      await unassignDriverFromBus(driver);
+      await Driver.findOneAndDelete({ userId: id });
+    }
+
+    await User.findByIdAndDelete(id);
 
     res.json({
       success: true,
