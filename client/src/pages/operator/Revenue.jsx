@@ -7,11 +7,13 @@ import {
   CardHeader,
   EmptyState,
   LoadingState,
+  SearchInput,
+  SortableTh,
   StatCard,
   Table,
+  TableFilter,
   TableWrap,
   Td,
-  Th,
   Tr,
   cn,
 } from '../../components/ui';
@@ -24,6 +26,7 @@ import {
   UsersIcon,
   WalletIcon,
 } from '../../components/icons';
+import { sortRows, toggleSort } from '../../lib/table';
 
 const money = (value) => `ETB ${Number(value || 0).toFixed(2)}`;
 
@@ -58,6 +61,15 @@ const Revenue = () => {
   const [revenueData, setRevenueData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('driver');
+  const [performanceQuery, setPerformanceQuery] = useState('');
+  const [performanceFilter, setPerformanceFilter] = useState('all');
+  const [performanceSort, setPerformanceSort] = useState({
+    key: 'ticketRevenue',
+    direction: 'desc',
+  });
+  const [tripQuery, setTripQuery] = useState('');
+  const [tripFareFilter, setTripFareFilter] = useState('all');
+  const [tripSort, setTripSort] = useState({ key: 'createdAt', direction: 'desc' });
 
   useEffect(() => {
     const fetchRevenue = async () => {
@@ -83,6 +95,61 @@ const Revenue = () => {
     revenueData?.totalTickets > 0
       ? Number(revenueData.totalRevenue) / Number(revenueData.totalTickets)
       : 0;
+
+  const performanceSearch = performanceQuery.trim().toLowerCase();
+  const filteredRows = rows.filter((row) => {
+    const matchesSearch = String(row.label || '')
+      .toLowerCase()
+      .includes(performanceSearch);
+    const matchesType =
+      performanceFilter === 'all' ||
+      (performanceFilter === 'tickets'
+        ? Number(row.ticketRevenue || 0) > 0
+        : Number(row.debitTransactions || 0) > 0);
+
+    return matchesSearch && matchesType;
+  });
+
+  const sortedRows = sortRows(filteredRows, performanceSort, {
+    label: (row) => row.label,
+    trips: (row) => Number(row.trips || 0),
+    ticketRevenue: (row) => Number(row.ticketRevenue || 0),
+    debitTransactions: (row) => Number(row.debitTransactions || 0),
+    debitRevenue: (row) => Number(row.debitRevenue || 0),
+  });
+
+  const recentTrips = revenueData?.recentTrips || [];
+  const tripSearch = tripQuery.trim().toLowerCase();
+  const filteredTrips = recentTrips.filter((trip) => {
+    const matchesSearch = [
+      trip.routeId?.routeName,
+      trip.busId?.plateNumber,
+      trip.driverId?.fullName,
+      trip.cardUID,
+    ].some((value) => String(value || '').toLowerCase().includes(tripSearch));
+
+    const fare = Number(trip.fareAmount || 0);
+    const matchesFare =
+      tripFareFilter === 'all' ||
+      (tripFareFilter === 'low' && fare < 10) ||
+      (tripFareFilter === 'medium' && fare >= 10 && fare <= 20) ||
+      (tripFareFilter === 'high' && fare > 20);
+
+    return matchesSearch && matchesFare;
+  });
+
+  const sortedTrips = sortRows(filteredTrips, tripSort, {
+    fareAmount: (trip) => Number(trip.fareAmount || 0),
+    route: (trip) => trip.routeId?.routeName || '',
+    bus: (trip) => trip.busId?.plateNumber || '',
+    driver: (trip) => trip.driverId?.fullName || '',
+    cardUID: (trip) => trip.cardUID || '',
+    createdAt: (trip) => new Date(trip.createdAt).getTime(),
+  });
+
+  const handlePerformanceSort = (key) =>
+    setPerformanceSort((current) => toggleSort(current, key));
+  const handleTripSort = (key) => setTripSort((current) => toggleSort(current, key));
 
   return (
     <DashboardLayout
@@ -127,51 +194,107 @@ const Revenue = () => {
               title="Performance breakdown"
               description={activeGroup.description}
               actions={
-                <div className="flex rounded-md border border-line bg-surface-2 p-0.5">
-                  {groupTabs.map((tab) => {
-                    const TabIcon = tab.icon;
-                    const active = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setActiveTab(tab.id)}
-                        className={cn(
-                          'inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors',
-                          active
-                            ? 'bg-surface text-ink shadow-sm'
-                            : 'text-muted hover:text-ink'
-                        )}
-                      >
-                        <TabIcon className="h-3.5 w-3.5" />
-                        {tab.label}
-                      </button>
-                    );
-                  })}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex rounded-md border border-line bg-surface-2 p-0.5">
+                    {groupTabs.map((tab) => {
+                      const TabIcon = tab.icon;
+                      const active = activeTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setActiveTab(tab.id)}
+                          className={cn(
+                            'inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors',
+                            active
+                              ? 'bg-surface text-ink shadow-sm'
+                              : 'text-muted hover:text-ink'
+                          )}
+                        >
+                          <TabIcon className="h-3.5 w-3.5" />
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <SearchInput
+                    value={performanceQuery}
+                    onChange={(event) => setPerformanceQuery(event.target.value)}
+                    placeholder={`Search ${activeGroup.label.toLowerCase()}...`}
+                    className="w-full sm:w-48"
+                  />
+                  <TableFilter
+                    label="Filter performance rows"
+                    value={performanceFilter}
+                    onChange={(event) => setPerformanceFilter(event.target.value)}
+                    options={[
+                      { value: 'all', label: 'All rows' },
+                      { value: 'tickets', label: 'Ticket revenue' },
+                      { value: 'debits', label: 'Debit activity' },
+                    ]}
+                  />
                 </div>
               }
             />
 
-            {rows.length === 0 ? (
+            {sortedRows.length === 0 ? (
               <EmptyState
                 icon={<ChartIcon className="h-4 w-4" />}
-                title="No completed trips yet"
-                description="Revenue will appear here after drivers start accepting NFC fares."
+                title={rows.length === 0 ? 'No completed trips yet' : 'No matching rows'}
+                description={
+                  rows.length === 0
+                    ? 'Revenue will appear here after drivers start accepting NFC fares.'
+                    : 'Try a different search term or filter.'
+                }
               />
             ) : (
               <TableWrap>
                 <Table>
                   <thead>
                     <tr>
-                      <Th>{activeGroup.labelHeader}</Th>
-                      <Th className="text-right">Trips</Th>
-                      <Th className="text-right">Ticket revenue</Th>
-                      <Th className="text-right">Debit txns</Th>
-                      <Th className="text-right">Debit total</Th>
+                      <SortableTh
+                        sortKey="label"
+                        sort={performanceSort}
+                        onSort={handlePerformanceSort}
+                      >
+                        {activeGroup.labelHeader}
+                      </SortableTh>
+                      <SortableTh
+                        sortKey="trips"
+                        sort={performanceSort}
+                        onSort={handlePerformanceSort}
+                        align="right"
+                      >
+                        Trips
+                      </SortableTh>
+                      <SortableTh
+                        sortKey="ticketRevenue"
+                        sort={performanceSort}
+                        onSort={handlePerformanceSort}
+                        align="right"
+                      >
+                        Ticket revenue
+                      </SortableTh>
+                      <SortableTh
+                        sortKey="debitTransactions"
+                        sort={performanceSort}
+                        onSort={handlePerformanceSort}
+                        align="right"
+                      >
+                        Debit txns
+                      </SortableTh>
+                      <SortableTh
+                        sortKey="debitRevenue"
+                        sort={performanceSort}
+                        onSort={handlePerformanceSort}
+                        align="right"
+                      >
+                        Debit total
+                      </SortableTh>
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((row) => (
+                    {sortedRows.map((row) => (
                       <Tr key={row.id}>
                         <Td>
                           <div className="flex items-center gap-2.5">
@@ -203,29 +326,72 @@ const Revenue = () => {
             <CardHeader
               title="Recent trips"
               description="The latest completed NFC fares across the fleet."
-              actions={<Badge tone="neutral">{revenueData?.recentTrips?.length || 0} shown</Badge>}
+              actions={
+                <div className="flex flex-wrap items-center gap-2">
+                  <SearchInput
+                    value={tripQuery}
+                    onChange={(event) => setTripQuery(event.target.value)}
+                    placeholder="Search trips..."
+                    className="w-full sm:w-48"
+                  />
+                  <TableFilter
+                    label="Filter recent trips by fare"
+                    value={tripFareFilter}
+                    onChange={(event) => setTripFareFilter(event.target.value)}
+                    options={[
+                      { value: 'all', label: 'All fares' },
+                      { value: 'low', label: 'Under ETB 10' },
+                      { value: 'medium', label: 'ETB 10 – 20' },
+                      { value: 'high', label: 'Above ETB 20' },
+                    ]}
+                  />
+                  <Badge tone="neutral">
+                    {filteredTrips.length} of {recentTrips.length}
+                  </Badge>
+                </div>
+              }
             />
-            {!revenueData?.recentTrips?.length ? (
+            {sortedTrips.length === 0 ? (
               <EmptyState
                 icon={<TicketIcon className="h-4 w-4" />}
-                title="No recent trips"
-                description="Completed fares will be listed here as they happen."
+                title={recentTrips.length === 0 ? 'No recent trips' : 'No matching trips'}
+                description={
+                  recentTrips.length === 0
+                    ? 'Completed fares will be listed here as they happen.'
+                    : 'Try a different search term or fare filter.'
+                }
               />
             ) : (
               <TableWrap>
                 <Table>
                   <thead>
                     <tr>
-                      <Th>Fare</Th>
-                      <Th>Route</Th>
-                      <Th>Bus</Th>
-                      <Th>Driver</Th>
-                      <Th>Card</Th>
-                      <Th>Date</Th>
+                      <SortableTh
+                        sortKey="fareAmount"
+                        sort={tripSort}
+                        onSort={handleTripSort}
+                      >
+                        Fare
+                      </SortableTh>
+                      <SortableTh sortKey="route" sort={tripSort} onSort={handleTripSort}>
+                        Route
+                      </SortableTh>
+                      <SortableTh sortKey="bus" sort={tripSort} onSort={handleTripSort}>
+                        Bus
+                      </SortableTh>
+                      <SortableTh sortKey="driver" sort={tripSort} onSort={handleTripSort}>
+                        Driver
+                      </SortableTh>
+                      <SortableTh sortKey="cardUID" sort={tripSort} onSort={handleTripSort}>
+                        Card
+                      </SortableTh>
+                      <SortableTh sortKey="createdAt" sort={tripSort} onSort={handleTripSort}>
+                        Date
+                      </SortableTh>
                     </tr>
                   </thead>
                   <tbody>
-                    {revenueData.recentTrips.map((trip) => (
+                    {sortedTrips.map((trip) => (
                       <Tr key={trip._id}>
                         <Td className="whitespace-nowrap font-medium tabular-nums text-ink">
                           {money(trip.fareAmount)}

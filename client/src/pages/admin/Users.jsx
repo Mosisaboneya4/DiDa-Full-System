@@ -20,13 +20,16 @@ import {
   Modal,
   SearchInput,
   Select,
+  SortableTh,
   Table,
+  TableFilter,
   TableWrap,
   Td,
   Th,
   Tr,
 } from '../../components/ui';
 import { PencilIcon, TrashIcon, UsersIcon } from '../../components/icons';
+import { sortRows, toggleSort } from '../../lib/table';
 
 const roleLabels = {
   admin: 'Admin',
@@ -55,6 +58,9 @@ const Users = () => {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [sort, setSort] = useState({ key: 'name', direction: 'asc' });
   const [showModal, setShowModal] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [form, setForm] = useState(emptyForm);
@@ -80,11 +86,25 @@ const Users = () => {
   }, [fetchUsers]);
 
   const search = query.trim().toLowerCase();
-  const filteredUsers = users.filter((user) =>
-    [user.fullName, user.email, user.role].some((value) =>
+  const filteredUsers = users.filter((user) => {
+    const matchesSearch = [user.fullName, user.email, user.role].some((value) =>
       String(value || '').toLowerCase().includes(search)
-    )
-  );
+    );
+    const matchesRole = roleFilter === 'all' || user.role === roleFilter;
+    const userStatus = user.isActive === false ? 'Inactive' : 'Active';
+    const matchesStatus = statusFilter === 'all' || userStatus === statusFilter;
+
+    return matchesSearch && matchesRole && matchesStatus;
+  });
+
+  const sortedUsers = sortRows(filteredUsers, sort, {
+    name: (user) => user.fullName,
+    role: (user) => roleLabels[user.role] || user.role,
+    status: (user) => (user.isActive === false ? 1 : 0),
+    joined: (user) => new Date(user.createdAt).getTime(),
+  });
+
+  const handleSort = (key) => setSort((current) => toggleSort(current, key));
 
   const openCreate = () => {
     setEditingUser(null);
@@ -222,12 +242,33 @@ const Users = () => {
             title="All users"
             description={`${filteredUsers.length} of ${users.length} accounts`}
             actions={
-              <SearchInput
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search users..."
-                className="w-full sm:w-64"
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <SearchInput
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search users..."
+                  className="w-full sm:w-56"
+                />
+                <TableFilter
+                  label="Filter by role"
+                  value={roleFilter}
+                  onChange={(event) => setRoleFilter(event.target.value)}
+                  options={[
+                    { value: 'all', label: 'All roles' },
+                    ...Object.entries(roleLabels).map(([value, label]) => ({ value, label })),
+                  ]}
+                />
+                <TableFilter
+                  label="Filter by status"
+                  value={statusFilter}
+                  onChange={(event) => setStatusFilter(event.target.value)}
+                  options={[
+                    { value: 'all', label: 'All statuses' },
+                    { value: 'Active', label: 'Active' },
+                    { value: 'Inactive', label: 'Inactive' },
+                  ]}
+                />
+              </div>
             }
           />
 
@@ -246,15 +287,23 @@ const Users = () => {
               <Table>
                 <thead>
                   <tr>
-                    <Th>User</Th>
-                    <Th>Role</Th>
-                    <Th>Status</Th>
-                    <Th>Joined</Th>
+                    <SortableTh sortKey="name" sort={sort} onSort={handleSort}>
+                      User
+                    </SortableTh>
+                    <SortableTh sortKey="role" sort={sort} onSort={handleSort}>
+                      Role
+                    </SortableTh>
+                    <SortableTh sortKey="status" sort={sort} onSort={handleSort}>
+                      Status
+                    </SortableTh>
+                    <SortableTh sortKey="joined" sort={sort} onSort={handleSort}>
+                      Joined
+                    </SortableTh>
                     <Th className="text-right">Actions</Th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredUsers.map((user) => (
+                  {sortedUsers.map((user) => (
                     <Tr key={user._id}>
                       <Td>
                         <div className="flex items-center gap-3">

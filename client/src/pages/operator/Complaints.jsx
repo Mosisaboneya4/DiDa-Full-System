@@ -11,6 +11,7 @@ import {
   EmptyState,
   LoadingState,
   SearchInput,
+  SortableTh,
   StatCard,
   Table,
   TableWrap,
@@ -19,7 +20,8 @@ import {
   Tr,
   cn,
 } from '../../components/ui';
-import { CheckIcon, ClockIcon, MessageIcon, UsersIcon } from '../../components/icons';
+import { CheckIcon, ClockIcon, MessageIcon } from '../../components/icons';
+import { sortRows, toggleSort } from '../../lib/table';
 
 const filters = [
   { id: 'all', label: 'All' },
@@ -34,6 +36,7 @@ const Complaints = () => {
   const [filter, setFilter] = useState('all');
   const [updatingId, setUpdatingId] = useState(null);
   const [status, setStatus] = useState(null);
+  const [sort, setSort] = useState({ key: 'createdAt', direction: 'desc' });
 
   useEffect(() => {
     const fetchComplaints = async () => {
@@ -93,6 +96,15 @@ const Complaints = () => {
 
   const pendingCount = complaints.filter((complaint) => complaint.status === 'Pending').length;
   const solvedCount = complaints.filter((complaint) => complaint.status === 'Solved').length;
+
+  const sortedComplaints = sortRows(filteredComplaints, sort, {
+    reporter: (complaint) => complaint.reporterId?.fullName || '',
+    description: (complaint) => complaint.description,
+    status: (complaint) => complaint.status,
+    createdAt: (complaint) => new Date(complaint.createdAt).getTime(),
+  });
+
+  const handleSort = (key) => setSort((current) => toggleSort(current, key));
 
   return (
     <DashboardLayout
@@ -181,15 +193,23 @@ const Complaints = () => {
                   <Table>
                     <thead>
                       <tr>
-                        <Th>Reporter</Th>
-                        <Th>Description</Th>
-                        <Th>Status</Th>
-                        <Th>Date</Th>
+                        <SortableTh sortKey="reporter" sort={sort} onSort={handleSort}>
+                          Reporter
+                        </SortableTh>
+                        <SortableTh sortKey="description" sort={sort} onSort={handleSort}>
+                          Description
+                        </SortableTh>
+                        <SortableTh sortKey="status" sort={sort} onSort={handleSort}>
+                          Status
+                        </SortableTh>
+                        <SortableTh sortKey="createdAt" sort={sort} onSort={handleSort}>
+                          Date
+                        </SortableTh>
                         <Th className="text-right">Action</Th>
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredComplaints.map((complaint) => (
+                      {sortedComplaints.map((complaint) => (
                         <Tr key={complaint._id}>
                           <Td>
                             <div className="flex items-center gap-2.5">

@@ -13,18 +13,22 @@ import {
   LoadingState,
   Modal,
   SearchInput,
+  SortableTh,
   Table,
+  TableFilter,
   TableWrap,
   Td,
-  Th,
   Tr,
 } from '../../components/ui';
 import { NfcIcon, PlusIcon } from '../../components/icons';
+import { sortRows, toggleSort } from '../../lib/table';
 
 const NfcCards = () => {
   const [cards, setCards] = useState([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [sort, setSort] = useState({ key: 'cardUID', direction: 'asc' });
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ cardUID: '', printNumber: '', nickname: '' });
   const [formError, setFormError] = useState('');
@@ -49,10 +53,23 @@ const NfcCards = () => {
   }, [fetchCards]);
 
   const search = query.trim().toLowerCase();
-  const filteredCards = cards.filter((card) =>
-    [card.cardUID, card.printNumber, card.nickname, card.passengerId?.fullName]
-      .some((value) => String(value || '').toLowerCase().includes(search))
-  );
+  const filteredCards = cards.filter((card) => {
+    const matchesSearch = [card.cardUID, card.printNumber, card.nickname, card.passengerId?.fullName]
+      .some((value) => String(value || '').toLowerCase().includes(search));
+    const cardStatus = card.passengerId ? 'Claimed' : 'Unassigned';
+    const matchesStatus = statusFilter === 'all' || cardStatus === statusFilter;
+
+    return matchesSearch && matchesStatus;
+  });
+
+  const sortedCards = sortRows(filteredCards, sort, {
+    cardUID: (card) => card.cardUID,
+    printNumber: (card) => card.printNumber,
+    nickname: (card) => card.nickname,
+    status: (card) => (card.passengerId ? 'Claimed' : 'Unassigned'),
+  });
+
+  const handleSort = (key) => setSort((current) => toggleSort(current, key));
 
   const openCreate = () => {
     setForm({ cardUID: '', printNumber: '', nickname: '' });
@@ -119,12 +136,24 @@ const NfcCards = () => {
             title="All NFC cards"
             description={`${filteredCards.length} of ${cards.length} cards`}
             actions={
-              <SearchInput
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search cards..."
-                className="w-full sm:w-64"
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <SearchInput
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search cards..."
+                  className="w-full sm:w-56"
+                />
+                <TableFilter
+                  label="Filter by status"
+                  value={statusFilter}
+                  onChange={(event) => setStatusFilter(event.target.value)}
+                  options={[
+                    { value: 'all', label: 'All statuses' },
+                    { value: 'Claimed', label: 'Claimed' },
+                    { value: 'Unassigned', label: 'Unassigned' },
+                  ]}
+                />
+              </div>
             }
           />
 
@@ -143,14 +172,22 @@ const NfcCards = () => {
               <Table>
                 <thead>
                   <tr>
-                    <Th>Card UID</Th>
-                    <Th>Print number</Th>
-                    <Th>Nickname</Th>
-                    <Th>Status</Th>
+                    <SortableTh sortKey="cardUID" sort={sort} onSort={handleSort}>
+                      Card UID
+                    </SortableTh>
+                    <SortableTh sortKey="printNumber" sort={sort} onSort={handleSort}>
+                      Print number
+                    </SortableTh>
+                    <SortableTh sortKey="nickname" sort={sort} onSort={handleSort}>
+                      Nickname
+                    </SortableTh>
+                    <SortableTh sortKey="status" sort={sort} onSort={handleSort}>
+                      Status
+                    </SortableTh>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredCards.map((card) => (
+                  {sortedCards.map((card) => (
                     <Tr key={card._id}>
                       <Td className="font-mono text-[13px] text-ink">
                         {card.cardUID}

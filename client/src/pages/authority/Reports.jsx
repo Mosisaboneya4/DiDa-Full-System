@@ -11,12 +11,14 @@ import {
   Field,
   Input,
   LoadingState,
+  SearchInput,
+  SortableTh,
   Spinner,
   StatCard,
   Table,
+  TableFilter,
   TableWrap,
   Td,
-  Th,
   Tr,
   cn,
 } from '../../components/ui';
@@ -28,6 +30,7 @@ import {
   TicketIcon,
   TrendingIcon,
 } from '../../components/icons';
+import { sortRows, toggleSort } from '../../lib/table';
 
 const money = (value) => `ETB ${Number(value || 0).toFixed(2)}`;
 
@@ -49,6 +52,11 @@ const Reports = () => {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [ticketFilter, setTicketFilter] = useState('all');
+  const [ticketQuery, setTicketQuery] = useState('');
+  const [ticketSort, setTicketSort] = useState({ key: 'createdAt', direction: 'desc' });
+  const [complaintQuery, setComplaintQuery] = useState('');
+  const [complaintStatusFilter, setComplaintStatusFilter] = useState('all');
+  const [complaintSort, setComplaintSort] = useState({ key: 'createdAt', direction: 'desc' });
 
   useEffect(() => {
     let active = true;
@@ -79,9 +87,57 @@ const Reports = () => {
 
   const summary = reports?.summary;
   const tickets = reports?.tickets || [];
-  const filteredTickets = tickets.filter(
-    (ticket) => ticketFilter === 'all' || ticket.status === ticketFilter
-  );
+  const ticketSearch = ticketQuery.trim().toLowerCase();
+  const filteredTickets = tickets.filter((ticket) => {
+    const matchesFilter = ticketFilter === 'all' || ticket.status === ticketFilter;
+    const matchesSearch = [
+      ticket.routeId?.routeName,
+      ticket.busId?.plateNumber,
+      ticket.driverId?.fullName,
+      ticket.cardUID,
+      ticket.status,
+    ].some((value) => String(value || '').toLowerCase().includes(ticketSearch));
+
+    return matchesFilter && matchesSearch;
+  });
+
+  const sortedTickets = sortRows(filteredTickets, ticketSort, {
+    route: (ticket) => ticket.routeId?.routeName || '',
+    bus: (ticket) => ticket.busId?.plateNumber || '',
+    driver: (ticket) => ticket.driverId?.fullName || '',
+    cardUID: (ticket) => ticket.cardUID || '',
+    fareAmount: (ticket) => Number(ticket.fareAmount || 0),
+    status: (ticket) => ticket.status,
+    createdAt: (ticket) => new Date(ticket.createdAt).getTime(),
+  });
+
+  const handleTicketSort = (key) => setTicketSort((current) => toggleSort(current, key));
+
+  const complaints = reports?.complaints || [];
+  const complaintSearch = complaintQuery.trim().toLowerCase();
+  const filteredComplaints = complaints.filter((complaint) => {
+    const matchesStatus =
+      complaintStatusFilter === 'all' || complaint.status === complaintStatusFilter;
+    const matchesSearch = [
+      complaint.reporterId?.fullName,
+      complaint.reporterRole,
+      complaint.description,
+      complaint.status,
+    ].some((value) => String(value || '').toLowerCase().includes(complaintSearch));
+
+    return matchesStatus && matchesSearch;
+  });
+
+  const sortedComplaints = sortRows(filteredComplaints, complaintSort, {
+    reporter: (complaint) => complaint.reporterId?.fullName || '',
+    reporterRole: (complaint) => complaint.reporterRole || '',
+    description: (complaint) => complaint.description,
+    status: (complaint) => complaint.status,
+    createdAt: (complaint) => new Date(complaint.createdAt).getTime(),
+  });
+
+  const handleComplaintSort = (key) =>
+    setComplaintSort((current) => toggleSort(current, key));
 
   const setQuickRange = (days) => {
     const end = new Date();
@@ -200,48 +256,83 @@ const Reports = () => {
                 title="Trips, revenue & failed taps"
                 description="Every NFC tap recorded in the selected period."
                 actions={
-                  <div className="flex rounded-md border border-line bg-surface-2 p-0.5">
-                    {ticketFilters.map((filter) => (
-                      <button
-                        key={filter.id}
-                        type="button"
-                        onClick={() => setTicketFilter(filter.id)}
-                        className={cn(
-                          'inline-flex h-7 items-center rounded px-2.5 text-xs font-medium transition-colors',
-                          ticketFilter === filter.id
-                            ? 'bg-surface text-ink shadow-sm'
-                            : 'text-muted hover:text-ink'
-                        )}
-                      >
-                        {filter.label}
-                      </button>
-                    ))}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex rounded-md border border-line bg-surface-2 p-0.5">
+                      {ticketFilters.map((filter) => (
+                        <button
+                          key={filter.id}
+                          type="button"
+                          onClick={() => setTicketFilter(filter.id)}
+                          className={cn(
+                            'inline-flex h-7 items-center rounded px-2.5 text-xs font-medium transition-colors',
+                            ticketFilter === filter.id
+                              ? 'bg-surface text-ink shadow-sm'
+                              : 'text-muted hover:text-ink'
+                          )}
+                        >
+                          {filter.label}
+                        </button>
+                      ))}
+                    </div>
+                    <SearchInput
+                      value={ticketQuery}
+                      onChange={(event) => setTicketQuery(event.target.value)}
+                      placeholder="Search trips..."
+                      className="w-full sm:w-52"
+                    />
                   </div>
                 }
               />
 
-              {filteredTickets.length === 0 ? (
+              {sortedTickets.length === 0 ? (
                 <EmptyState
                   icon={<ShieldIcon className="h-4 w-4" />}
-                  title="No trips in this period"
-                  description="Try widening the reporting dates or a different status filter."
+                  title={tickets.length === 0 ? 'No trips in this period' : 'No matching trips'}
+                  description={
+                    tickets.length === 0
+                      ? 'Try widening the reporting dates.'
+                      : 'Try a different search term or status filter.'
+                  }
                 />
               ) : (
                 <TableWrap>
                   <Table>
                     <thead>
                       <tr>
-                        <Th>Route</Th>
-                        <Th>Bus</Th>
-                        <Th>Driver</Th>
-                        <Th>Card</Th>
-                        <Th className="text-right">Fare</Th>
-                        <Th>Status</Th>
-                        <Th>Date</Th>
+                        <SortableTh sortKey="route" sort={ticketSort} onSort={handleTicketSort}>
+                          Route
+                        </SortableTh>
+                        <SortableTh sortKey="bus" sort={ticketSort} onSort={handleTicketSort}>
+                          Bus
+                        </SortableTh>
+                        <SortableTh sortKey="driver" sort={ticketSort} onSort={handleTicketSort}>
+                          Driver
+                        </SortableTh>
+                        <SortableTh sortKey="cardUID" sort={ticketSort} onSort={handleTicketSort}>
+                          Card
+                        </SortableTh>
+                        <SortableTh
+                          sortKey="fareAmount"
+                          sort={ticketSort}
+                          onSort={handleTicketSort}
+                          align="right"
+                        >
+                          Fare
+                        </SortableTh>
+                        <SortableTh sortKey="status" sort={ticketSort} onSort={handleTicketSort}>
+                          Status
+                        </SortableTh>
+                        <SortableTh
+                          sortKey="createdAt"
+                          sort={ticketSort}
+                          onSort={handleTicketSort}
+                        >
+                          Date
+                        </SortableTh>
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredTickets.map((ticket) => (
+                      {sortedTickets.map((ticket) => (
                         <Tr key={ticket._id}>
                           <Td className="whitespace-nowrap font-medium text-ink">
                             {ticket.routeId?.routeName || 'Unknown'}
@@ -285,27 +376,85 @@ const Reports = () => {
               <CardHeader
                 title="Complaints"
                 description="Passenger and staff reports filed in the selected period."
+                actions={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <SearchInput
+                      value={complaintQuery}
+                      onChange={(event) => setComplaintQuery(event.target.value)}
+                      placeholder="Search complaints..."
+                      className="w-full sm:w-52"
+                    />
+                    <TableFilter
+                      label="Filter complaints by status"
+                      value={complaintStatusFilter}
+                      onChange={(event) => setComplaintStatusFilter(event.target.value)}
+                      options={[
+                        { value: 'all', label: 'All statuses' },
+                        { value: 'Pending', label: 'Pending' },
+                        { value: 'Solved', label: 'Solved' },
+                      ]}
+                    />
+                  </div>
+                }
               />
-              {!reports?.complaints?.length ? (
+              {sortedComplaints.length === 0 ? (
                 <EmptyState
                   icon={<MessageIcon className="h-4 w-4" />}
-                  title="No complaints in this period"
-                  description="Reports submitted by passengers and staff will appear here."
+                  title={
+                    complaints.length === 0
+                      ? 'No complaints in this period'
+                      : 'No matching complaints'
+                  }
+                  description={
+                    complaints.length === 0
+                      ? 'Reports submitted by passengers and staff will appear here.'
+                      : 'Try a different search term or status filter.'
+                  }
                 />
               ) : (
                 <TableWrap>
                   <Table>
                     <thead>
                       <tr>
-                        <Th>Reporter</Th>
-                        <Th>Role</Th>
-                        <Th>Description</Th>
-                        <Th>Status</Th>
-                        <Th>Date</Th>
+                        <SortableTh
+                          sortKey="reporter"
+                          sort={complaintSort}
+                          onSort={handleComplaintSort}
+                        >
+                          Reporter
+                        </SortableTh>
+                        <SortableTh
+                          sortKey="reporterRole"
+                          sort={complaintSort}
+                          onSort={handleComplaintSort}
+                        >
+                          Role
+                        </SortableTh>
+                        <SortableTh
+                          sortKey="description"
+                          sort={complaintSort}
+                          onSort={handleComplaintSort}
+                        >
+                          Description
+                        </SortableTh>
+                        <SortableTh
+                          sortKey="status"
+                          sort={complaintSort}
+                          onSort={handleComplaintSort}
+                        >
+                          Status
+                        </SortableTh>
+                        <SortableTh
+                          sortKey="createdAt"
+                          sort={complaintSort}
+                          onSort={handleComplaintSort}
+                        >
+                          Date
+                        </SortableTh>
                       </tr>
                     </thead>
                     <tbody>
-                      {reports.complaints.map((complaint) => (
+                      {sortedComplaints.map((complaint) => (
                         <Tr key={complaint._id}>
                           <Td>
                             <div className="flex items-center gap-2.5">

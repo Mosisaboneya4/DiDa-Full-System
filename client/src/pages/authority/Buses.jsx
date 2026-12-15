@@ -20,14 +20,17 @@ import {
   Modal,
   SearchInput,
   Select,
+  SortableTh,
   StatCard,
   Table,
+  TableFilter,
   TableWrap,
   Td,
   Th,
   Tr,
 } from '../../components/ui';
 import { BusIcon, IdCardIcon, PencilIcon, PlusIcon, RouteIcon } from '../../components/icons';
+import { sortRows, toggleSort } from '../../lib/table';
 
 const emptyForm = {
   plateNumber: '',
@@ -41,6 +44,9 @@ const Buses = () => {
   const [routes, setRoutes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [routeFilter, setRouteFilter] = useState('all');
+  const [sort, setSort] = useState({ key: 'plateNumber', direction: 'asc' });
   const [showModal, setShowModal] = useState(false);
   const [editingBus, setEditingBus] = useState(null);
   const [formData, setFormData] = useState(emptyForm);
@@ -171,14 +177,29 @@ const Buses = () => {
   };
 
   const search = query.trim().toLowerCase();
-  const filteredBuses = buses.filter((bus) =>
-    [
+  const filteredBuses = buses.filter((bus) => {
+    const matchesSearch = [
       bus.plateNumber,
       bus.status,
       bus.assignedDriverId?.fullName,
       bus.assignedRouteId?.routeName,
-    ].some((value) => String(value || '').toLowerCase().includes(search))
-  );
+    ].some((value) => String(value || '').toLowerCase().includes(search));
+    const matchesStatus = statusFilter === 'all' || bus.status === statusFilter;
+    const routeState = bus.assignedRouteId ? 'assigned' : 'unassigned';
+    const matchesRoute = routeFilter === 'all' || routeState === routeFilter;
+
+    return matchesSearch && matchesStatus && matchesRoute;
+  });
+
+  const sortedBuses = sortRows(filteredBuses, sort, {
+    plateNumber: (bus) => bus.plateNumber,
+    capacity: (bus) => Number(bus.capacity || 0),
+    status: (bus) => bus.status,
+    driver: (bus) => bus.assignedDriverId?.fullName || '',
+    route: (bus) => bus.assignedRouteId?.routeName || '',
+  });
+
+  const handleSort = (key) => setSort((current) => toggleSort(current, key));
 
   const activeCount = buses.filter((bus) => bus.status === 'Active').length;
   const assignedCount = buses.filter((bus) => bus.assignedDriverId).length;
@@ -228,12 +249,34 @@ const Buses = () => {
                 title="Registered buses"
                 description={`${filteredBuses.length} of ${buses.length} vehicles`}
                 actions={
-                  <SearchInput
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Search buses..."
-                    className="w-full sm:w-64"
-                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <SearchInput
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder="Search buses..."
+                      className="w-full sm:w-56"
+                    />
+                    <TableFilter
+                      label="Filter buses by status"
+                      value={statusFilter}
+                      onChange={(event) => setStatusFilter(event.target.value)}
+                      options={[
+                        { value: 'all', label: 'All statuses' },
+                        { value: 'Active', label: 'Active' },
+                        { value: 'Inactive', label: 'Inactive' },
+                      ]}
+                    />
+                    <TableFilter
+                      label="Filter buses by route assignment"
+                      value={routeFilter}
+                      onChange={(event) => setRouteFilter(event.target.value)}
+                      options={[
+                        { value: 'all', label: 'All routes' },
+                        { value: 'assigned', label: 'Route assigned' },
+                        { value: 'unassigned', label: 'No route' },
+                      ]}
+                    />
+                  </div>
                 }
               />
 
@@ -260,16 +303,26 @@ const Buses = () => {
                   <Table>
                     <thead>
                       <tr>
-                        <Th>Bus</Th>
-                        <Th>Capacity</Th>
-                        <Th>Status</Th>
-                        <Th>Driver</Th>
-                        <Th>Route</Th>
+                        <SortableTh sortKey="plateNumber" sort={sort} onSort={handleSort}>
+                          Bus
+                        </SortableTh>
+                        <SortableTh sortKey="capacity" sort={sort} onSort={handleSort}>
+                          Capacity
+                        </SortableTh>
+                        <SortableTh sortKey="status" sort={sort} onSort={handleSort}>
+                          Status
+                        </SortableTh>
+                        <SortableTh sortKey="driver" sort={sort} onSort={handleSort}>
+                          Driver
+                        </SortableTh>
+                        <SortableTh sortKey="route" sort={sort} onSort={handleSort}>
+                          Route
+                        </SortableTh>
                         <Th className="text-right">Actions</Th>
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredBuses.map((bus) => (
+                      {sortedBuses.map((bus) => (
                         <Tr key={bus._id}>
                           <Td>
                             <div className="flex items-center gap-2.5">

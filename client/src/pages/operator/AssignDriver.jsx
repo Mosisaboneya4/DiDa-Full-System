@@ -11,11 +11,13 @@ import {
   EmptyState,
   Field,
   LoadingState,
+  SearchInput,
   Select,
+  SortableTh,
   Table,
+  TableFilter,
   TableWrap,
   Td,
-  Th,
   Tr,
 } from '../../components/ui';
 import {
@@ -25,6 +27,7 @@ import {
   RouteIcon,
   UsersIcon,
 } from '../../components/icons';
+import { sortRows, toggleSort } from '../../lib/table';
 
 const money = (value) => `ETB ${Number(value || 0).toFixed(2)}`;
 
@@ -36,6 +39,9 @@ const AssignDriver = () => {
   const [loading, setLoading] = useState(true);
   const [assigning, setAssigning] = useState(false);
   const [status, setStatus] = useState(null);
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [sort, setSort] = useState({ key: 'plateNumber', direction: 'asc' });
 
   const loadData = async ({ initial = false } = {}) => {
     try {
@@ -85,6 +91,28 @@ const AssignDriver = () => {
   const selectedBusDetails = buses.find((bus) => bus._id === selectedBus);
   const selectedDriverDetails = drivers.find((driver) => driver._id === selectedDriver);
   const assignedBuses = buses.filter((bus) => bus.assignedDriverId);
+
+  const search = query.trim().toLowerCase();
+  const filteredAssignments = assignedBuses.filter((bus) => {
+    const matchesSearch = [
+      bus.plateNumber,
+      bus.assignedDriverId?.fullName,
+      bus.assignedDriverId?.licenseNumber,
+      bus.assignedRouteId?.routeName,
+    ].some((value) => String(value || '').toLowerCase().includes(search));
+    const matchesStatus = statusFilter === 'all' || bus.status === statusFilter;
+
+    return matchesSearch && matchesStatus;
+  });
+
+  const sortedAssignments = sortRows(filteredAssignments, sort, {
+    plateNumber: (bus) => bus.plateNumber,
+    driver: (bus) => bus.assignedDriverId?.fullName || '',
+    route: (bus) => bus.assignedRouteId?.routeName || '',
+    status: (bus) => bus.status,
+  });
+
+  const handleSort = (key) => setSort((current) => toggleSort(current, key));
 
   return (
     <DashboardLayout
@@ -243,26 +271,58 @@ const AssignDriver = () => {
             <CardHeader
               title="Current assignments"
               description="Drivers and routes currently linked to each bus."
+              actions={
+                <div className="flex flex-wrap items-center gap-2">
+                  <SearchInput
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Search assignments..."
+                    className="w-full sm:w-52"
+                  />
+                  <TableFilter
+                    label="Filter assignments by bus status"
+                    value={statusFilter}
+                    onChange={(event) => setStatusFilter(event.target.value)}
+                    options={[
+                      { value: 'all', label: 'All statuses' },
+                      { value: 'Active', label: 'Active' },
+                      { value: 'Inactive', label: 'Inactive' },
+                    ]}
+                  />
+                </div>
+              }
             />
-            {assignedBuses.length === 0 ? (
+            {sortedAssignments.length === 0 ? (
               <EmptyState
                 icon={<RouteIcon className="h-4 w-4" />}
-                title="No assignments yet"
-                description="Use the form above to pair a driver with a bus."
+                title={assignedBuses.length === 0 ? 'No assignments yet' : 'No matching assignments'}
+                description={
+                  assignedBuses.length === 0
+                    ? 'Use the form above to pair a driver with a bus.'
+                    : 'Try a different search term or status filter.'
+                }
               />
             ) : (
               <TableWrap>
                 <Table>
                   <thead>
                     <tr>
-                      <Th>Bus</Th>
-                      <Th>Driver</Th>
-                      <Th>Route</Th>
-                      <Th>Status</Th>
+                      <SortableTh sortKey="plateNumber" sort={sort} onSort={handleSort}>
+                        Bus
+                      </SortableTh>
+                      <SortableTh sortKey="driver" sort={sort} onSort={handleSort}>
+                        Driver
+                      </SortableTh>
+                      <SortableTh sortKey="route" sort={sort} onSort={handleSort}>
+                        Route
+                      </SortableTh>
+                      <SortableTh sortKey="status" sort={sort} onSort={handleSort}>
+                        Status
+                      </SortableTh>
                     </tr>
                   </thead>
                   <tbody>
-                    {assignedBuses.map((bus) => (
+                    {sortedAssignments.map((bus) => (
                       <Tr key={bus._id}>
                         <Td>
                           <div className="flex items-center gap-2.5">

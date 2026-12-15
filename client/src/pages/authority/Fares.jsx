@@ -10,14 +10,18 @@ import {
   EmptyState,
   Input,
   LoadingState,
+  SearchInput,
+  SortableTh,
   StatCard,
   Table,
+  TableFilter,
   TableWrap,
   Td,
   Th,
   Tr,
 } from '../../components/ui';
 import { RouteIcon, TicketIcon, TrendingIcon } from '../../components/icons';
+import { sortRows, toggleSort } from '../../lib/table';
 
 const money = (value) => `ETB ${Number(value || 0).toFixed(2)}`;
 
@@ -27,6 +31,9 @@ const Fares = () => {
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState(null);
   const [status, setStatus] = useState(null);
+  const [query, setQuery] = useState('');
+  const [fareFilter, setFareFilter] = useState('all');
+  const [sort, setSort] = useState({ key: 'routeName', direction: 'asc' });
 
   useEffect(() => {
     const fetchRoutes = async () => {
@@ -95,6 +102,29 @@ const Fares = () => {
     0
   );
 
+  const search = query.trim().toLowerCase();
+  const filteredRoutes = routes.filter((route) => {
+    const matchesSearch = [route.routeName, route.startStop, route.endStop].some((value) =>
+      String(value || '').toLowerCase().includes(search)
+    );
+    const fare = Number(route.fareAmount || 0);
+    const matchesFare =
+      fareFilter === 'all' ||
+      (fareFilter === 'low' && fare < 10) ||
+      (fareFilter === 'medium' && fare >= 10 && fare <= 20) ||
+      (fareFilter === 'high' && fare > 20);
+
+    return matchesSearch && matchesFare;
+  });
+
+  const sortedRoutes = sortRows(filteredRoutes, sort, {
+    routeName: (route) => route.routeName,
+    path: (route) => `${route.startStop || ''} ${route.endStop || ''}`,
+    fareAmount: (route) => Number(route.fareAmount || 0),
+  });
+
+  const handleSort = (key) => setSort((current) => toggleSort(current, key));
+
   return (
     <DashboardLayout
       eyebrow="Network"
@@ -134,28 +164,59 @@ const Fares = () => {
               <CardHeader
                 title="Route fares"
                 description="Current fare and the amount charged on the next completed tap."
+                actions={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <SearchInput
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder="Search routes..."
+                      className="w-full sm:w-52"
+                    />
+                    <TableFilter
+                      label="Filter fares by amount"
+                      value={fareFilter}
+                      onChange={(event) => setFareFilter(event.target.value)}
+                      options={[
+                        { value: 'all', label: 'All fares' },
+                        { value: 'low', label: 'Under ETB 10' },
+                        { value: 'medium', label: 'ETB 10 – 20' },
+                        { value: 'high', label: 'Above ETB 20' },
+                      ]}
+                    />
+                  </div>
+                }
               />
 
-              {routes.length === 0 ? (
+              {sortedRoutes.length === 0 ? (
                 <EmptyState
                   icon={<TicketIcon className="h-4 w-4" />}
-                  title="No routes to price"
-                  description="Add routes first, then set a fare for each one."
+                  title={routes.length === 0 ? 'No routes to price' : 'No matching routes'}
+                  description={
+                    routes.length === 0
+                      ? 'Add routes first, then set a fare for each one.'
+                      : 'Try a different search term or fare filter.'
+                  }
                 />
               ) : (
                 <TableWrap>
                   <Table>
                     <thead>
                       <tr>
-                        <Th>Route</Th>
-                        <Th>Path</Th>
-                        <Th>Current fare</Th>
+                        <SortableTh sortKey="routeName" sort={sort} onSort={handleSort}>
+                          Route
+                        </SortableTh>
+                        <SortableTh sortKey="path" sort={sort} onSort={handleSort}>
+                          Path
+                        </SortableTh>
+                        <SortableTh sortKey="fareAmount" sort={sort} onSort={handleSort}>
+                          Current fare
+                        </SortableTh>
                         <Th>New fare (ETB)</Th>
                         <Th className="text-right">Action</Th>
                       </tr>
                     </thead>
                     <tbody>
-                      {routes.map((route) => (
+                      {sortedRoutes.map((route) => (
                         <Tr key={route._id}>
                           <Td>
                             <div className="flex items-center gap-2.5">
