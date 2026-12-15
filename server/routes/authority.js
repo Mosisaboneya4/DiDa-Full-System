@@ -8,6 +8,7 @@ const {
   deleteRoute,
   updateFare,
   registerBus,
+  updateBus,
   assignRouteToBus,
   getAuthorityBuses,
   getReports,
@@ -26,6 +27,7 @@ router.put('/fares', updateFare);
 
 router.post('/buses', registerBus);
 router.get('/buses', getAuthorityBuses);
+router.put('/buses/:id', updateBus);
 router.post('/assign-route', assignRouteToBus);
 
 router.get('/reports', getReports);

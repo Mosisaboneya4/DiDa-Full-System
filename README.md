@@ -269,6 +269,7 @@ npm run dev
 - `PUT /api/authority/routes/:id` - Update route
 - `GET /api/authority/buses` - List buses
 - `POST /api/authority/buses` - Register bus
+- `PUT /api/authority/buses/:id` - Update bus details, status, or assigned route
 - `POST /api/authority/assign-route` - Assign a route to a bus
 - `GET /api/authority/fares` - View fares
 - `POST /api/authority/fares` - Update fares

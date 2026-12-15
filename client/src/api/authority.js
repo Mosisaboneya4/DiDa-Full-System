@@ -35,6 +35,11 @@ export const registerBus = async (busData) => {
   return response.data;
 };
 
+export const updateBus = async (id, busData) => {
+  const response = await api.put(`/api/authority/buses/${id}`, busData);
+  return response.data;
+};
+
 export const getAuthorityBuses = async () => {
   const response = await api.get('/api/authority/buses');
   return response.data;

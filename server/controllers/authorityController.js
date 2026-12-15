@@ -249,6 +249,96 @@ const registerBus = async (req, res) => {
   }
 };
 
+const updateBus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const bus = await Bus.findById(id);
+
+    if (!bus) {
+      return res.status(404).json({
+        success: false,
+        message: 'Bus not found',
+        data: null
+      });
+    }
+
+    if (req.body.plateNumber !== undefined) {
+      const plateNumber = String(req.body.plateNumber).trim();
+      if (!plateNumber) {
+        return res.status(400).json({
+          success: false,
+          message: 'Plate number is required',
+          data: null
+        });
+      }
+      if (await Bus.findOne({ plateNumber, _id: { $ne: id } })) {
+        return res.status(409).json({
+          success: false,
+          message: 'Plate number already registered',
+          data: null
+        });
+      }
+      bus.plateNumber = plateNumber;
+    }
+
+    if (req.body.capacity !== undefined) {
+      if (!Number.isInteger(req.body.capacity) || req.body.capacity < 1) {
+        return res.status(400).json({
+          success: false,
+          message: 'Capacity must be a whole number greater than zero',
+          data: null
+        });
+      }
+      bus.capacity = req.body.capacity;
+    }
+
+    if (req.body.status !== undefined) {
+      if (!['Active', 'Inactive'].includes(req.body.status)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Status must be Active or Inactive',
+          data: null
+        });
+      }
+      bus.status = req.body.status;
+    }
+
+    if (req.body.assignedRouteId !== undefined) {
+      if (req.body.assignedRouteId === null || req.body.assignedRouteId === '') {
+        bus.assignedRouteId = null;
+      } else {
+        const route = await Route.findById(req.body.assignedRouteId);
+        if (!route) {
+          return res.status(404).json({
+            success: false,
+            message: 'Route not found',
+            data: null
+          });
+        }
+        bus.assignedRouteId = route._id;
+      }
+    }
+
+    await bus.save();
+
+    const populatedBus = await Bus.findById(bus._id)
+      .populate('assignedDriverId', 'fullName licenseNumber isOnline')
+      .populate('assignedRouteId', 'routeName startStop endStop fareAmount');
+
+    res.json({
+      success: true,
+      message: 'Bus updated successfully',
+      data: populatedBus
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message,
+      data: null
+    });
+  }
+};
+
 const assignRouteToBus = async (req, res) => {
   try {
     const { busId, routeId } = req.body;
@@ -411,6 +501,7 @@ module.exports = {
   deleteRoute,
   updateFare,
   registerBus,
+  updateBus,
   assignRouteToBus,
   getAuthorityBuses,
   getReports,

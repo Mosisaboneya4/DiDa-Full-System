@@ -1,6 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import DashboardLayout from '../../components/DashboardLayout';
-import { getAuthorityBuses, registerBus } from '../../api/authority';
+import {
+  getAuthorityBuses,
+  getRoutes,
+  registerBus,
+  updateBus,
+} from '../../api/authority';
 import {
   Alert,
   Avatar,
@@ -22,19 +27,22 @@ import {
   Th,
   Tr,
 } from '../../components/ui';
-import { BusIcon, IdCardIcon, PlusIcon, RouteIcon } from '../../components/icons';
+import { BusIcon, IdCardIcon, PencilIcon, PlusIcon, RouteIcon } from '../../components/icons';
 
 const emptyForm = {
   plateNumber: '',
   capacity: '',
   status: 'Active',
+  assignedRouteId: '',
 };
 
 const Buses = () => {
   const [buses, setBuses] = useState([]);
+  const [routes, setRoutes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [showModal, setShowModal] = useState(false);
+  const [editingBus, setEditingBus] = useState(null);
   const [formData, setFormData] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState('');
@@ -42,9 +50,15 @@ const Buses = () => {
 
   const fetchBuses = async () => {
     try {
-      const response = await getAuthorityBuses();
-      if (response.success) {
-        setBuses(response.data);
+      const [busResponse, routeResponse] = await Promise.all([
+        getAuthorityBuses(),
+        getRoutes(),
+      ]);
+      if (busResponse.success) {
+        setBuses(busResponse.data);
+      }
+      if (routeResponse.success) {
+        setRoutes(routeResponse.data);
       }
     } catch (error) {
       console.error('Failed to fetch buses:', error);
@@ -59,7 +73,20 @@ const Buses = () => {
   }, []);
 
   const openCreate = () => {
+    setEditingBus(null);
     setFormData(emptyForm);
+    setModalError('');
+    setShowModal(true);
+  };
+
+  const openEdit = (bus) => {
+    setEditingBus(bus);
+    setFormData({
+      plateNumber: bus.plateNumber || '',
+      capacity: bus.capacity ?? '',
+      status: bus.status || 'Active',
+      assignedRouteId: bus.assignedRouteId?._id || bus.assignedRouteId || '',
+    });
     setModalError('');
     setShowModal(true);
   };
@@ -69,22 +96,77 @@ const Buses = () => {
     setSaving(true);
     setModalError('');
 
+    const busData = {
+      plateNumber: formData.plateNumber.trim(),
+      capacity: parseInt(formData.capacity, 10),
+      status: formData.status,
+    };
+
+    if (!busData.plateNumber || !Number.isInteger(busData.capacity) || busData.capacity < 1) {
+      setModalError('Plate number and a capacity greater than zero are required.');
+      setSaving(false);
+      return;
+    }
+
+    if (editingBus) {
+      busData.assignedRouteId = formData.assignedRouteId || null;
+    }
+
     try {
-      const response = await registerBus({
-        ...formData,
-        capacity: parseInt(formData.capacity, 10),
-      });
+      const response = editingBus
+        ? await updateBus(editingBus._id, busData)
+        : await registerBus(busData);
 
       if (response.success) {
         setShowModal(false);
-        setStatus({ tone: 'success', message: 'Bus registered successfully.' });
+        setStatus({
+          tone: 'success',
+          message: editingBus
+            ? 'Bus updated successfully.'
+            : 'Bus registered successfully.',
+        });
         await fetchBuses();
       }
     } catch (error) {
-      console.error('Failed to register bus:', error);
-      setModalError(error.response?.data?.message || 'Failed to register bus.');
+      console.error('Failed to save bus:', error);
+      setModalError(
+        error.response?.data?.message ||
+          (editingBus ? 'Failed to update bus.' : 'Failed to register bus.')
+      );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleStatus = async (bus) => {
+    const nextStatus = bus.status === 'Active' ? 'Inactive' : 'Active';
+
+    if (
+      nextStatus === 'Inactive' &&
+      !window.confirm(`Set ${bus.plateNumber} to Inactive?`)
+    ) {
+      return;
+    }
+
+    try {
+      const response = await updateBus(bus._id, { status: nextStatus });
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to update bus status.');
+      }
+      setStatus({
+        tone: 'success',
+        message: `${bus.plateNumber} is now ${nextStatus.toLowerCase()}.`,
+      });
+      await fetchBuses();
+    } catch (error) {
+      console.error('Failed to update bus status:', error);
+      setStatus({
+        tone: 'error',
+        message:
+          error.response?.data?.message ||
+          error.message ||
+          'Failed to update bus status.',
+      });
     }
   };
 
@@ -105,7 +187,7 @@ const Buses = () => {
     <DashboardLayout
       eyebrow="Network"
       title="Buses"
-      description="Register vehicles and monitor how the fleet is assigned across routes and drivers."
+      description="Register vehicles, assign routes, and monitor how the fleet is assigned across routes and drivers."
       actions={
         <Button onClick={openCreate}>
           <PlusIcon className="h-4 w-4" />
@@ -183,6 +265,7 @@ const Buses = () => {
                         <Th>Status</Th>
                         <Th>Driver</Th>
                         <Th>Route</Th>
+                        <Th className="text-right">Actions</Th>
                       </tr>
                     </thead>
                     <tbody>
@@ -237,6 +320,25 @@ const Buses = () => {
                               <span className="text-xs text-muted">No route</span>
                             )}
                           </Td>
+                          <Td>
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => openEdit(bus)}
+                                title={`Edit ${bus.plateNumber}`}
+                              >
+                                <PencilIcon className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => handleToggleStatus(bus)}
+                              >
+                                {bus.status === 'Active' ? 'Deactivate' : 'Activate'}
+                              </Button>
+                            </div>
+                          </Td>
                         </Tr>
                       ))}
                     </tbody>
@@ -249,15 +351,23 @@ const Buses = () => {
           <Modal
             open={showModal}
             onClose={() => setShowModal(false)}
-            title="Register bus"
-            description="Add a new vehicle to the city fleet."
+            title={editingBus ? 'Edit bus' : 'Register bus'}
+            description={
+              editingBus
+                ? 'Update the vehicle details, status, or route assignment.'
+                : 'Add a new vehicle to the city fleet.'
+            }
             footer={
               <>
                 <Button variant="secondary" onClick={() => setShowModal(false)}>
                   Cancel
                 </Button>
                 <Button type="submit" form="bus-form" disabled={saving}>
-                  {saving ? 'Registering...' : 'Register bus'}
+                  {saving
+                    ? 'Saving...'
+                    : editingBus
+                      ? 'Save changes'
+                      : 'Register bus'}
                 </Button>
               </>
             }
@@ -304,6 +414,29 @@ const Buses = () => {
                   </Select>
                 </Field>
               </div>
+
+              {editingBus ? (
+                <Field
+                  label="Assigned route"
+                  htmlFor="assignedRouteId"
+                  hint="The driver of this bus will see this route."
+                >
+                  <Select
+                    id="assignedRouteId"
+                    value={formData.assignedRouteId}
+                    onChange={(event) =>
+                      setFormData({ ...formData, assignedRouteId: event.target.value })
+                    }
+                  >
+                    <option value="">No route</option>
+                    {routes.map((route) => (
+                      <option key={route._id} value={route._id}>
+                        {route.routeName} ({route.startStop} → {route.endStop})
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              ) : null}
             </form>
           </Modal>
         </>
