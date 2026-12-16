@@ -164,6 +164,20 @@ const _strings = <String, Map<String, String>>{
     'addMoneyToWallet': 'Add money to your wallet',
     'amount': 'Amount',
     'enterAmount': 'Enter a valid amount',
+    'topUpRange': 'Enter an amount between {min} and {max} ETB',
+    'paymentCancelled': 'Payment cancelled',
+    'paymentFailed': 'Payment failed. Please try again.',
+    'paymentPending':
+        'Payment is still pending. Your balance will update once Chapa confirms it.',
+    'topUpSuccess': 'Top-up successful',
+    'secureCheckout': 'Secure checkout',
+    'paymentPageError':
+        'Could not load the payment page. Check your connection and try again.',
+    'paymentCancelTitle': 'Cancel payment?',
+    'paymentCancelBody':
+        'If you leave now, Chapa may still complete the payment. Check your balance before trying again.',
+    'continuePayment': 'Continue payment',
+    'leavePayment': 'Leave',
 
     // NFC card scan
     'nfcTurnedOff': 'NFC is turned off',
@@ -482,6 +496,18 @@ const _strings = <String, Map<String, String>>{
     'addMoneyToWallet': 'በኪስ ቦርሳዎ ገንዘብ ይጨምሩ',
     'amount': 'መጠን',
     'enterAmount': 'ትክክለኛ መጠን ያስገቡ',
+    'topUpRange': 'ከ{min} እስከ {max} ብር ያስገቡ',
+    'paymentCancelled': 'ክፍያው ተሰርዟል',
+    'paymentFailed': 'ክፍያው አልተሳካም። እባክዎ እንደገና ይሞክሩ።',
+    'paymentPending': 'ክፍያው አሁንም በመጠባበቅ ላይ ነው። Chapa ሲያረጋግጥ ቀሪ ሂሳብዎ ይዘምናል።',
+    'topUpSuccess': 'ሂሳብ መሙላት ተሳክቷል',
+    'secureCheckout': 'ደህንነቱ የተጠበቀ ክፍያ',
+    'paymentPageError': 'የክፍያ ገጹን መጫን አልተቻለም። ግንኙነትዎን ያረጋግጡ እና እንደገና ይሞክሩ።',
+    'paymentCancelTitle': 'ክፍያውን ይሰርዙ?',
+    'paymentCancelBody':
+        'አሁን ከወጡ Chapa ክፍያውን ሊያጠናቅቅ ይችላል። እንደገና ከመሞከርዎ በፊት ቀሪ ሂሳብዎን ያረጋግጡ።',
+    'continuePayment': 'ክፍያውን ይቀጥሉ',
+    'leavePayment': 'ውጣ',
 
     // NFC card scan
     'nfcTurnedOff': 'NFC ጠፍቷል',

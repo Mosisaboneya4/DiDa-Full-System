@@ -246,39 +246,6 @@ exports.getBalance = async (req, res) => {
   }
 };
 
-// Top Up Wallet
-exports.topUp = async (req, res) => {
-  try {
-    // TODO: Replace this simulated credit with a real Chapa payment
-    // initialization + webhook verification before crediting the wallet.
-    const amount = Number(req.body.amount);
-    const passengerId = req.user._id;
-
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return res.status(400).json({ success: false, message: 'Invalid amount' });
-    }
-
-    const wallet = await Wallet.findOneAndUpdate(
-      { passengerId },
-      { $inc: { balance: amount }, $set: { lastUpdated: new Date() } },
-      { new: true, upsert: true, setDefaultsOnInsert: true }
-    );
-
-    // Create transaction record
-    await Transaction.create({
-      walletId: wallet._id,
-      passengerId,
-      type: 'credit',
-      amount,
-      description: 'Wallet top-up'
-    });
-
-    res.json({ success: true, data: { balance: wallet.balance } });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
 // Get Transaction History
 exports.getTransactions = async (req, res) => {
   try {

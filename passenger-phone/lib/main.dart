@@ -16,6 +16,7 @@ import 'auth_screens.dart';
 import 'api.dart';
 import 'app_lock.dart';
 import 'app_settings.dart';
+import 'chapa_checkout.dart';
 import 'driver_tracking.dart';
 import 'format.dart';
 import 'l10n.dart';
@@ -24,6 +25,8 @@ import 'onboarding.dart';
 const _phonePayChannel = MethodChannel('com.dida.passenger_phone/phone_pay');
 const _phonePayTokenLifetimeSeconds = 120;
 const _phonePayRefreshAfterSeconds = 90;
+const _minTopUpAmount = 10.0;
+const _maxTopUpAmount = 5000.0;
 
 Future<NfcAvailability> checkNfcAvailability() async {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
@@ -411,23 +414,97 @@ class _PassengerDashboardState extends State<PassengerDashboard>
   }
 
   Future<bool> _topUp(double value) async {
-    if (value <= 0) {
-      _message(tr('enterAmount'));
+    if (value < _minTopUpAmount || value > _maxTopUpAmount) {
+      _message(
+        tr('topUpRange', {
+          'min': _minTopUpAmount.toStringAsFixed(0),
+          'max': _maxTopUpAmount.toStringAsFixed(0),
+        }),
+      );
       return false;
     }
+
     try {
-      await Api.request(
-        'POST',
-        '/api/passenger/wallet/topup',
+      final response = await Api.initializePayment(
         token: widget.token,
-        body: {'amount': value},
+        amount: value,
       );
+      final data = response['data'];
+      if (data is! Map) {
+        throw const ApiException('Could not start the payment');
+      }
+
+      final txRef = data['tx_ref']?.toString() ?? '';
+      final checkoutUrl = data['checkout_url']?.toString() ?? '';
+      final returnUrl = data['return_url']?.toString() ?? '';
+      if (txRef.isEmpty || checkoutUrl.isEmpty || returnUrl.isEmpty) {
+        throw const ApiException('Could not start the payment');
+      }
+
+      if (!mounted) return false;
+      final reachedReturn = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) =>
+              ChapaCheckoutPage(checkoutUrl: checkoutUrl, returnUrl: returnUrl),
+        ),
+      );
+
+      if (!mounted) return false;
+      if (reachedReturn != true) {
+        await _load();
+        if (!mounted) return false;
+        _message(tr('paymentCancelled'));
+        return false;
+      }
+
+      final status = await _waitForPayment(txRef);
+      if (!mounted) return false;
+
+      if (status == 'success') {
+        await _load();
+        if (!mounted) return false;
+        _message(tr('topUpSuccess'));
+        return true;
+      }
+
+      if (status == 'failed') {
+        _message(tr('paymentFailed'));
+        return false;
+      }
+
       await _load();
-      return true;
+      if (!mounted) return false;
+      _message(tr('paymentPending'));
+      return false;
     } catch (e) {
       _message(e);
       return false;
     }
+  }
+
+  Future<String> _waitForPayment(String txRef) async {
+    for (var attempt = 0; attempt < 40; attempt++) {
+      if (!mounted) return 'pending';
+      try {
+        final response = await Api.paymentStatus(
+          token: widget.token,
+          txRef: txRef,
+        );
+        final data = response['data'];
+        final status = data is Map
+            ? data['status']?.toString().toLowerCase()
+            : null;
+        if (status == 'success' || status == 'failed') {
+          return status!;
+        }
+      } catch (_) {
+        // Keep polling through transient network errors.
+      }
+      if (attempt < 39) {
+        await Future.delayed(const Duration(seconds: 3));
+      }
+    }
+    return 'pending';
   }
 
   Future<void> _openAddCard() async {
@@ -1463,6 +1540,8 @@ class _TopUpPageState extends State<TopUpPage>
 
   void _digit(String digit) {
     if (_amount.length >= 7) return;
+    final decimal = _amount.indexOf('.');
+    if (decimal != -1 && _amount.length - decimal - 1 >= 2) return;
     setState(() {
       if (_amount == '0') {
         _amount = digit;

@@ -112,6 +112,10 @@ SMTP_SECURE=false
 SMTP_USER=your-email@gmail.com
 SMTP_PASS=your-gmail-app-password
 EMAIL_FROM="DiDa BUS <your-email@gmail.com>"
+# Chapa wallet top-up payments
+CHAPA_SECRET_KEY=CHASECK_TEST-your-secret-key
+CHAPA_WEBHOOK_SECRET=your-webhook-secret
+APP_BASE_URL=https://dida-api.onrender.com
 ```
 
 4. Seed the database:
@@ -236,9 +240,14 @@ npm run dev
 - `GET /api/passenger/cards` - List registered cards
 - `DELETE /api/passenger/cards/:id` - Deactivate card
 - `GET /api/passenger/wallet/balance` - Get wallet balance
-- `POST /api/passenger/wallet/topup` - Top up wallet
 - `GET /api/passenger/wallet/transactions` - Get transaction history
 - `GET /api/passenger/trips/history` - Get trip history
+
+### Chapa Payments
+- `POST /payments/initialize` - Start a wallet top-up (JWT, passenger role)
+- `GET /payments/:tx_ref/status` - Poll and verify a payment (JWT, passenger role)
+- `POST /chapa/webhook` - Chapa webhook, verified with `x-chapa-signature`
+- `GET /payment-done` - Chapa return page used by the Flutter WebView
 
 ### Driver Routes
 - `POST /api/driver/verify-card` - Verify NFC card and process fare
@@ -311,10 +320,24 @@ For future Flutter implementation, the app can use the phone's built-in NFC read
 
 ### Transaction
 - walletId
+- paymentId (set for Chapa wallet top-ups, unique)
 - type (credit/debit)
 - amount
 - description
 - createdAt
+
+### Payment
+- tx_ref (unique)
+- userId
+- amount
+- currency
+- status (pending/success/failed)
+- purpose (wallet_topup)
+- checkoutUrl
+- chapaReference
+- failureReason
+- verifiedAt
+- creditedAt
 
 ### Ticket
 - passengerId
@@ -359,7 +382,6 @@ For future Flutter implementation, the app can use the phone's built-in NFC read
 - Flutter mobile apps for passengers and drivers
 - Real-time bus tracking
 - Push notifications
-- Payment gateway integration
 - Advanced analytics and reporting
 - Multi-language support
 

@@ -124,4 +124,27 @@ class Api {
 
     return data;
   }
+
+  static Future<Map<String, dynamic>> initializePayment({
+    required String token,
+    required double amount,
+  }) {
+    return request(
+      'POST',
+      '/payments/initialize',
+      token: token,
+      body: {'amount': amount},
+    );
+  }
+
+  static Future<Map<String, dynamic>> paymentStatus({
+    required String token,
+    required String txRef,
+  }) {
+    return request(
+      'GET',
+      '/payments/${Uri.encodeComponent(txRef)}/status',
+      token: token,
+    );
+  }
 }

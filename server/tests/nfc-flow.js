@@ -57,6 +57,27 @@ const createPassenger = async ({ fullName, email }) => {
   return token;
 };
 
+// Wallet top-ups now go through Chapa. NFC tests only need a funded wallet,
+// so credit it directly in the database instead of calling the removed
+// simulated top-up endpoint.
+const topUpForTest = async (email, amount) => {
+  const user = await User.findOne({ email });
+  if (!user) throw new Error(`Test passenger not found: ${email}`);
+  const wallet = await Wallet.findOneAndUpdate(
+    { passengerId: user._id },
+    { $inc: { balance: amount }, $set: { lastUpdated: new Date() } },
+    { new: true, upsert: true, setDefaultsOnInsert: true }
+  );
+  await Transaction.create({
+    walletId: wallet._id,
+    passengerId: user._id,
+    type: 'credit',
+    amount,
+    description: 'Test wallet top-up'
+  });
+  return wallet;
+};
+
 const check = (condition, message, detail) => {
   if (!condition) {
     const suffix = detail === undefined ? '' : `\n  Received: ${JSON.stringify(detail)}`;
@@ -214,11 +235,15 @@ const run = async () => {
   const initialWallet = await request('GET', '/api/passenger/wallet/balance', { token: passengerToken });
   check(initialWallet.body.data.balance === 0, 'New passenger starts with an empty wallet', initialWallet.body);
 
-  const topUp = await request('POST', '/api/passenger/wallet/topup', {
-    token: passengerToken,
-    body: { amount: 100 }
+  await topUpForTest(PASSENGER_EMAIL, 100);
+  const toppedUpWallet = await request('GET', '/api/passenger/wallet/balance', {
+    token: passengerToken
   });
-  check(topUp.body.data.balance === 100, 'Top-up of 100 ETB is credited', topUp.body);
+  check(
+    toppedUpWallet.body.data.balance === 100,
+    'Top-up of 100 ETB is credited',
+    toppedUpWallet.body
+  );
 
   const unregisteredCard = await request('POST', '/api/passenger/cards/register', {
     token: passengerToken,
@@ -558,10 +583,7 @@ const run = async () => {
     email: PHONE_EMAIL
   });
 
-  await request('POST', '/api/passenger/wallet/topup', {
-    token: phonePassengerToken,
-    body: { amount: 100 }
-  });
+  await topUpForTest(PHONE_EMAIL, 100);
 
   const phoneTokenResponse = await request('POST', '/api/passenger/phone-pay/token', {
     token: phonePassengerToken
@@ -682,10 +704,7 @@ const run = async () => {
   const phoneDrainTokenDoc = await PhonePayToken.findOne({ token: phoneDrainPayToken });
   check(phoneDrainTokenDoc.usedAt === null, 'Failed phone payment does not consume the token');
 
-  await request('POST', '/api/passenger/wallet/topup', {
-    token: phoneDrainJwt,
-    body: { amount: 15 }
-  });
+  await topUpForTest(PHONE_DRAIN_EMAIL, 15);
   const phoneDrainRetry = await request('POST', '/api/driver/verify-card', {
     token: driverToken,
     body: { token: phoneDrainPayToken, source: 'phone' }

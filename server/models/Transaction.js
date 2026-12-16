@@ -29,6 +29,12 @@ const transactionSchema = new mongoose.Schema({
     ref: 'Ticket',
     default: null
   },
+  paymentId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Payment',
+    unique: true,
+    sparse: true
+  },
   busId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Bus',

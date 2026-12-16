@@ -33,7 +33,18 @@ app.use(
     },
   })
 );
-app.use(express.json());
+app.use(
+  express.json({
+    verify: (req, res, buf) => {
+      // Chapa signs the exact request bytes, so keep them for the webhook.
+      if (
+        req.originalUrl.split('?')[0].replace(/\/+$/, '') === '/chapa/webhook'
+      ) {
+        req.rawBody = Buffer.from(buf);
+      }
+    }
+  })
+);
 
 app.get('/', (req, res) => {
   res.json({ message: 'DiDa Transit Admin API' });
@@ -50,6 +61,8 @@ const authorityRoutes = require('./routes/authority');
 const passengerRoutes = require('./routes/passenger');
 const driverRoutes = require('./routes/driver');
 const driversRoutes = require('./routes/drivers');
+const paymentRoutes = require('./routes/payments');
+const paymentController = require('./controllers/paymentController');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
@@ -58,6 +71,12 @@ app.use('/api/authority', authorityRoutes);
 app.use('/api/passenger', passengerRoutes);
 app.use('/api/driver', driverRoutes);
 app.use('/api/drivers', driversRoutes);
+
+// Chapa payments. The webhook and return page are public; the payment API is
+// JWT-protected inside routes/payments.js.
+app.use('/payments', paymentRoutes);
+app.post('/chapa/webhook', paymentController.webhook);
+app.get('/payment-done', paymentController.paymentDone);
 
 const errorHandler = require('./middleware/errorHandler');
 app.use(errorHandler);

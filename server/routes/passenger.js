@@ -39,7 +39,6 @@ router.post('/phone-pay/token', passengerController.createPhonePayToken);
 
 // Wallet
 router.get('/wallet/balance', passengerController.getBalance);
-router.post('/wallet/topup', passengerController.topUp);
 router.get('/wallet/transactions', passengerController.getTransactions);
 
 // Trips
