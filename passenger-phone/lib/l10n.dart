@@ -390,7 +390,7 @@ const _strings = <String, Map<String, String>>{
     'forgotPassword': 'የይለፍ ቃል ረሱ?',
     'forgotPasswordSubtitle': 'የይለፍ ቃልዎን ለመቀየር ኮድ በኢሜይል እንልካለን',
     'newPasswordSubtitle': 'ለመለያዎ አዲስ የይለፍ ቃል ይምረጡ',
-    'register': 'ይዘርት',
+    'register': 'ይመዝገቡ',
     'verifyAndCreate': 'አረጋግጥና መለያ ፍጠር',
     'sendResetCode': 'የመቀየሪያ ኮድ ላክ',
     'verifyCode': 'ኮድ አረጋግጥ',
