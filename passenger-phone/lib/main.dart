@@ -327,7 +327,7 @@ class _PassengerDashboardState extends State<PassengerDashboard>
     );
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool reportErrors = true}) async {
     try {
       final results = await Future.wait([
         Api.request(
@@ -351,7 +351,7 @@ class _PassengerDashboardState extends State<PassengerDashboard>
         transactions = List<dynamic>.from(results[3]['data'] as List);
       });
     } catch (e) {
-      _message(e);
+      if (reportErrors) _message(e);
     }
     await _loadOnlineDrivers();
   }
@@ -461,9 +461,10 @@ class _PassengerDashboardState extends State<PassengerDashboard>
       if (!mounted) return false;
 
       if (status == 'success') {
-        await _load();
-        if (!mounted) return false;
-        _message(tr('topUpSuccess'));
+        // A refresh failure must not turn a confirmed top-up into an error
+        // snackbar; the success screen reports the result right away and the
+        // dashboard data refreshes silently in the background.
+        unawaited(_load(reportErrors: false));
         return true;
       }
 
@@ -491,11 +492,17 @@ class _PassengerDashboardState extends State<PassengerDashboard>
           txRef: txRef,
         );
         final data = response['data'];
-        final status = data is Map
-            ? data['status']?.toString().toLowerCase()
-            : null;
-        if (status == 'success' || status == 'failed') {
-          return status!;
+        if (data is Map) {
+          final newBalance = data['balance'];
+          if (data['status']?.toString().toLowerCase() == 'success' &&
+              newBalance is num &&
+              mounted) {
+            setState(() => balance = newBalance.toDouble());
+          }
+          final status = data['status']?.toString().toLowerCase();
+          if (status == 'success' || status == 'failed') {
+            return status!;
+          }
         }
       } catch (_) {
         // Keep polling through transient network errors.
@@ -1529,6 +1536,7 @@ class _TopUpPageState extends State<TopUpPage>
 
   String _amount = '';
   bool _busy = false;
+  bool _success = false;
 
   @override
   void dispose() {
@@ -1571,12 +1579,64 @@ class _TopUpPageState extends State<TopUpPage>
     setState(() => _busy = true);
     final ok = await widget.onTopUp(value);
     if (!mounted) return;
-    setState(() => _busy = false);
-    if (ok) Navigator.of(context).pop(true);
+    setState(() {
+      _busy = false;
+      _success = ok;
+    });
+  }
+
+  Widget _successView() {
+    return Scaffold(
+      backgroundColor: DidaColors.background,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 14),
+          child: Column(
+            children: [
+              const Spacer(),
+              Container(
+                width: 110,
+                height: 110,
+                decoration: const BoxDecoration(
+                  color: DidaColors.accent,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  DidaIcons.check,
+                  size: 58,
+                  color: DidaColors.onAccent,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                tr('topUpSuccess'),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.headlineMedium,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '+${_amount.isEmpty ? '0' : _amount} ${tr('etb')}',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: DidaColors.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Spacer(),
+              PrimaryButton(
+                label: tr('done'),
+                onPressed: () => Navigator.of(context).pop(true),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_success) return _successView();
+
     final selectedChip = int.tryParse(_amount);
     final display = _amount.isEmpty ? '0' : _amount;
 

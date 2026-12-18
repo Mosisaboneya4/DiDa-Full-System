@@ -178,6 +178,7 @@ const _strings = <String, Map<String, String>>{
         'If you leave now, Chapa may still complete the payment. Check your balance before trying again.',
     'continuePayment': 'Continue payment',
     'leavePayment': 'Leave',
+    'backToTopUp': 'Back to top-up',
 
     // NFC card scan
     'nfcTurnedOff': 'NFC is turned off',
@@ -508,6 +509,7 @@ const _strings = <String, Map<String, String>>{
         'አሁን ከወጡ Chapa ክፍያውን ሊያጠናቅቅ ይችላል። እንደገና ከመሞከርዎ በፊት ቀሪ ሂሳብዎን ያረጋግጡ።',
     'continuePayment': 'ክፍያውን ይቀጥሉ',
     'leavePayment': 'ውጣ',
+    'backToTopUp': 'ወደ ሂሳብ መሙላት ተመለስ',
 
     // NFC card scan
     'nfcTurnedOff': 'NFC ጠፍቷል',

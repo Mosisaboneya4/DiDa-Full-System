@@ -88,21 +88,18 @@ class Api {
       if (token != null) 'Authorization': 'Bearer $token',
     };
     final uri = Uri.parse('$apiBaseUrl$path');
-    final response = switch (method) {
-      'GET' => await http.get(uri, headers: headers),
-      'DELETE' => await http.delete(uri, headers: headers),
-      'PUT' => await http.put(
+    final request = switch (method) {
+      'GET' => http.get(uri, headers: headers),
+      'DELETE' => http.delete(uri, headers: headers),
+      'PUT' => http.put(uri, headers: headers, body: jsonEncode(body ?? {})),
+      'PATCH' => http.patch(
         uri,
         headers: headers,
         body: jsonEncode(body ?? {}),
       ),
-      'PATCH' => await http.patch(
-        uri,
-        headers: headers,
-        body: jsonEncode(body ?? {}),
-      ),
-      _ => await http.post(uri, headers: headers, body: jsonEncode(body ?? {})),
+      _ => http.post(uri, headers: headers, body: jsonEncode(body ?? {})),
     };
+    final response = await request.timeout(const Duration(seconds: 20));
 
     Map<String, dynamic> data;
     try {

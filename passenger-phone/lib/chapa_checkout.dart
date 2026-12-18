@@ -3,9 +3,10 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import 'l10n.dart';
 
-/// Hosts Chapa's checkout page and closes as soon as Chapa redirects back to
-/// the backend's return URL. The return URL itself is never treated as proof
-/// of payment; the caller polls the backend for the verified status.
+/// Hosts Chapa's checkout page and stays on the backend's return page when
+/// Chapa redirects back. The return URL is not treated as proof of payment:
+/// the user leaves manually and the caller polls the backend for the verified
+/// status.
 class ChapaCheckoutPage extends StatefulWidget {
   const ChapaCheckoutPage({
     super.key,
@@ -23,6 +24,7 @@ class ChapaCheckoutPage extends StatefulWidget {
 class _ChapaCheckoutPageState extends State<ChapaCheckoutPage> {
   late final WebViewController _controller;
   bool _finished = false;
+  bool _reachedReturn = false;
   bool _loading = true;
   String? _error;
 
@@ -35,14 +37,14 @@ class _ChapaCheckoutPageState extends State<ChapaCheckoutPage> {
         NavigationDelegate(
           onNavigationRequest: (request) {
             if (_isReturnUrl(request.url)) {
-              _complete(true);
-              return NavigationDecision.prevent;
+              _markReturn();
+              return NavigationDecision.navigate;
             }
             return NavigationDecision.navigate;
           },
           onUrlChange: (change) {
             if (change.url != null && _isReturnUrl(change.url!)) {
-              _complete(true);
+              _markReturn();
             }
           },
           onPageStarted: (_) {
@@ -55,13 +57,16 @@ class _ChapaCheckoutPageState extends State<ChapaCheckoutPage> {
           },
           onPageFinished: (url) {
             if (_isReturnUrl(url)) {
-              _complete(true);
-              return;
+              _markReturn();
             }
             if (mounted) setState(() => _loading = false);
           },
           onWebResourceError: (error) {
             if (!mounted || error.isForMainFrame == false) return;
+            if (_reachedReturn) {
+              setState(() => _loading = false);
+              return;
+            }
             setState(() {
               _loading = false;
               _error = tr('paymentPageError');
@@ -81,6 +86,15 @@ class _ChapaCheckoutPageState extends State<ChapaCheckoutPage> {
         current.path == target.path;
   }
 
+  void _markReturn() {
+    if (_reachedReturn || !mounted) return;
+    setState(() {
+      _reachedReturn = true;
+      _loading = false;
+      _error = null;
+    });
+  }
+
   void _complete(bool paid) {
     if (_finished) return;
     _finished = true;
@@ -90,6 +104,10 @@ class _ChapaCheckoutPageState extends State<ChapaCheckoutPage> {
 
   Future<void> _requestClose() async {
     if (_finished) return;
+    if (_reachedReturn) {
+      _complete(true);
+      return;
+    }
     final leave = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -130,8 +148,8 @@ class _ChapaCheckoutPageState extends State<ChapaCheckoutPage> {
         appBar: AppBar(
           title: Text(tr('secureCheckout')),
           leading: IconButton(
-            icon: const Icon(Icons.close),
-            tooltip: tr('close'),
+            icon: Icon(_reachedReturn ? Icons.arrow_back : Icons.close),
+            tooltip: _reachedReturn ? tr('backToTopUp') : tr('close'),
             onPressed: _requestClose,
           ),
         ),
@@ -166,6 +184,25 @@ class _ChapaCheckoutPageState extends State<ChapaCheckoutPage> {
                     )
                   : WebViewWidget(controller: _controller),
             ),
+            if (_reachedReturn)
+              SafeArea(
+                top: false,
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surface,
+                    border: Border(
+                      top: BorderSide(color: Theme.of(context).dividerColor),
+                    ),
+                  ),
+                  child: FilledButton.icon(
+                    onPressed: () => _complete(true),
+                    icon: const Icon(Icons.check_circle_outline),
+                    label: Text(tr('backToTopUp')),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
