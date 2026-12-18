@@ -13,6 +13,28 @@ if (!process.env.JWT_SECRET) {
   process.exit(1);
 }
 
+const emailProvider = process.env.RESEND_API_KEY
+  ? 'Resend'
+  : process.env.BREVO_API_KEY
+    ? 'Brevo'
+    : process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
+      ? 'SMTP'
+      : null;
+
+if (!emailProvider) {
+  console.warn(
+    'Email OTP delivery is not configured. Set BREVO_API_KEY or RESEND_API_KEY.'
+  );
+} else if (emailProvider === 'SMTP' && process.env.RENDER) {
+  console.warn(
+    'SMTP ports are blocked on Render free services. Set BREVO_API_KEY or RESEND_API_KEY.'
+  );
+}
+
+if (!process.env.CHAPA_SECRET_KEY) {
+  console.warn('CHAPA_SECRET_KEY is not configured; wallet top-ups will fail.');
+}
+
 const app = express();
 
 connectDB();

@@ -56,7 +56,7 @@ const failPayment = async (payment, reason) => {
       {
         $set: {
           status: 'failed',
-          failureReason: reason,
+          failureReason: String(reason || '').slice(0, 500),
           verifiedAt: new Date()
         }
       }
@@ -116,8 +116,8 @@ exports.initialize = async (req, res) => {
       txRef,
       returnUrl,
       callbackUrl,
-      title: 'DiDa Wallet Top-up',
-      description: 'Add money to your DiDa passenger wallet'
+      title: 'DiDa Wallet',
+      description: 'Add money to your DiDa wallet'
     });
 
     payment.checkoutUrl = checkoutUrl;
@@ -143,7 +143,13 @@ exports.initialize = async (req, res) => {
       });
     }
 
-    console.error('Could not initialize Chapa payment:', error.message);
+    console.error(
+      'Could not initialize Chapa payment:',
+      error.code || 'CHAPA_ERROR',
+      error.statusCode || '',
+      error.message,
+      error.details ? JSON.stringify(error.details) : ''
+    );
     return res.status(502).json({
       success: false,
       message: 'Could not start the Chapa payment. Please try again.'

@@ -31,15 +31,18 @@ NODE_ENV=production
 MONGODB_URI=mongodb+srv://USERNAME:PASSWORD@CLUSTER.mongodb.net/dida?retryWrites=true&w=majority
 JWT_SECRET=a-long-random-production-secret
 CLIENT_ORIGINS=https://app.yourdomain.com
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_SECURE=false
-SMTP_USER=your-email@gmail.com
-SMTP_PASS=your-gmail-app-password
-EMAIL_FROM="DiDa BUS <your-email@gmail.com>"
+# Use Brevo or Resend on hosts that block SMTP ports (Render free services).
+BREVO_API_KEY=your-brevo-api-key
+EMAIL_FROM="DiDa Transit <your-verified-sender@example.com>"
+# Or SMTP on hosts with outbound SMTP ports open:
+# SMTP_HOST=smtp.gmail.com
+# SMTP_PORT=587
+# SMTP_SECURE=false
+# SMTP_USER=your-email@gmail.com
+# SMTP_PASS=your-gmail-app-password
 ```
 
-Railway provides `PORT` automatically. The server already reads `process.env.PORT`.
+Railway provides `PORT` automatically. The server already reads `process.env.PORT`. Render's free web services block outbound SMTP ports 465 and 587, so SMTP email delivery fails there even with valid Gmail credentials; use a Brevo or Resend HTTPS API key instead.
 
 8. Generate a Railway domain, then optionally attach `api.yourdomain.com`.
 9. Verify `https://api.yourdomain.com/` returns the API JSON.

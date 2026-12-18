@@ -1,32 +1,126 @@
 const nodemailer = require('nodemailer');
 
+const EMAIL_TIMEOUT_MS = 15000;
 let transporter;
+
+const cleanKey = (value) => String(value || '').trim();
+const smtpPass = () => (process.env.SMTP_PASS || '').replace(/\s+/g, '');
+
+const hasSmtpConfig = () =>
+  Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && smtpPass());
+
+// Render's free web services block SMTP ports, so HTTPS email APIs are
+// preferred there. SMTP remains supported for local or paid hosts.
+const getProvider = () => {
+  if (cleanKey(process.env.RESEND_API_KEY)) return 'resend';
+  if (cleanKey(process.env.BREVO_API_KEY)) return 'brevo';
+  if (hasSmtpConfig()) return 'smtp';
+  return null;
+};
+
+const notConfigured = () => {
+  const error = new Error('Email verification is not configured on the server');
+  error.code = 'EMAIL_NOT_CONFIGURED';
+  return error;
+};
+
+const parseFrom = () => {
+  const raw = String(process.env.EMAIL_FROM || process.env.SMTP_USER || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+  const match = raw.match(/^(.*?)\s*<([^>]+)>$/);
+  const email = (match ? match[2] : raw).trim();
+  const name =
+    (match ? match[1] : '').trim().replace(/^"|"$/g, '') || 'DiDa Transit';
+  return { name, email };
+};
+
+const validEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
 const getTransporter = () => {
   if (transporter) return transporter;
-
-  const host = process.env.SMTP_HOST;
-  const user = process.env.SMTP_USER;
-  // Google shows app passwords with spaces; SMTP expects them without.
-  const pass = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
-
-  if (!host || !user || !pass) {
-    const error = new Error('Email verification is not configured on the server');
-    error.code = 'EMAIL_NOT_CONFIGURED';
-    throw error;
-  }
+  if (!hasSmtpConfig()) throw notConfigured();
 
   transporter = nodemailer.createTransport({
-    host,
+    host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT || 587),
     secure: String(process.env.SMTP_SECURE || 'false').toLowerCase() === 'true',
-    auth: { user, pass },
+    auth: { user: process.env.SMTP_USER, pass: smtpPass() },
     connectionTimeout: 15000,
     greetingTimeout: 15000,
     socketTimeout: 20000
   });
 
   return transporter;
+};
+
+const postJson = async (url, headers, body) => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), EMAIL_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...headers
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal
+    });
+    const responseText = await response.text();
+
+    if (!response.ok) {
+      console.error(
+        `Email API failed (${response.status}):`,
+        responseText.slice(0, 1000)
+      );
+      const error = new Error('Email provider rejected the message');
+      error.code = 'EMAIL_SEND_FAILED';
+      throw error;
+    }
+  } catch (error) {
+    if (error.code === 'EMAIL_SEND_FAILED') throw error;
+    console.error(
+      'Email API request failed:',
+      error.name === 'AbortError' ? 'timed out' : error.message
+    );
+    const wrapped = new Error('Could not reach the email provider');
+    wrapped.code = 'EMAIL_SEND_FAILED';
+    throw wrapped;
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
+const sendWithResend = async ({ from, to, subject, text, html }) => {
+  await postJson(
+    'https://api.resend.com/emails',
+    { Authorization: `Bearer ${cleanKey(process.env.RESEND_API_KEY)}` },
+    {
+      from: `${from.name} <${from.email}>`,
+      to: [to],
+      subject,
+      text,
+      html
+    }
+  );
+};
+
+const sendWithBrevo = async ({ from, to, subject, text, html }) => {
+  await postJson(
+    'https://api.brevo.com/v3/smtp/email',
+    { 'api-key': cleanKey(process.env.BREVO_API_KEY) },
+    {
+      sender: { name: from.name, email: from.email },
+      to: [{ email: to }],
+      subject,
+      htmlContent: html,
+      textContent: text
+    }
+  );
 };
 
 const escapeHtml = (value) =>
@@ -82,23 +176,49 @@ const buildContent = ({ code, purpose, fullName }) => {
 };
 
 const sendOtpEmail = async ({ to, code, purpose, fullName }) => {
-  const mailer = getTransporter();
+  const provider = getProvider();
+  if (!provider) throw notConfigured();
+
+  const from = parseFrom();
+  if (provider !== 'smtp' && !validEmail(from.email)) throw notConfigured();
+
   const { text, html, title } = buildContent({ code, purpose, fullName });
-  const from =
+  const subject = `${title} · DiDa`;
+
+  if (provider === 'resend') {
+    await sendWithResend({ from, to, subject, text, html });
+    return;
+  }
+
+  if (provider === 'brevo') {
+    await sendWithBrevo({ from, to, subject, text, html });
+    return;
+  }
+
+  const fromHeader =
     process.env.EMAIL_FROM ||
     `DiDa Transit <${process.env.SMTP_USER || 'no-reply@dida.local'}>`;
 
-  await mailer.sendMail({
-    from,
+  await getTransporter().sendMail({
+    from: fromHeader,
     to,
-    subject: `${title} · DiDa`,
+    subject,
     text,
     html
   });
 };
 
 const verifyMailer = async () => {
-  await getTransporter().verify();
+  const provider = getProvider();
+  if (!provider) throw notConfigured();
+
+  if (provider === 'smtp') {
+    await getTransporter().verify();
+    return;
+  }
+
+  const from = parseFrom();
+  if (!validEmail(from.email)) throw notConfigured();
 };
 
 module.exports = {

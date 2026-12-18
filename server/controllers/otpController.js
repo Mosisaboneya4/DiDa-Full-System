@@ -48,8 +48,9 @@ const sendError = (res, error) => {
     });
   }
 
-  // Nodemailer errors (bad credentials, unreachable host, rejected address).
+  // Nodemailer and email API errors (bad credentials, unreachable host, etc.).
   if (
+    error.code === 'EMAIL_SEND_FAILED' ||
     error.code === 'EAUTH' ||
     error.code === 'EENVELOPE' ||
     error.code === 'ECONNECTION' ||

@@ -106,12 +106,15 @@ npm install
 MONGODB_URI=mongodb+srv://your-username:your-password@your-cluster.mongodb.net/?appName=DiDaTransit
 JWT_SECRET=your-super-secret-jwt-key-change-this-in-production
 PORT=5000
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_SECURE=false
-SMTP_USER=your-email@gmail.com
-SMTP_PASS=your-gmail-app-password
-EMAIL_FROM="DiDa BUS <your-email@gmail.com>"
+# Email OTP delivery: use Brevo or Resend on Render (SMTP ports are blocked there).
+BREVO_API_KEY=your-brevo-api-key
+EMAIL_FROM="DiDa Transit <your-verified-sender@example.com>"
+# Local/paid hosts can use SMTP instead:
+# SMTP_HOST=smtp.gmail.com
+# SMTP_PORT=587
+# SMTP_SECURE=false
+# SMTP_USER=your-email@gmail.com
+# SMTP_PASS=your-gmail-app-password
 # Chapa wallet top-up payments
 CHAPA_SECRET_KEY=CHASECK_TEST-your-secret-key
 CHAPA_WEBHOOK_SECRET=your-webhook-secret

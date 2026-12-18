@@ -4,6 +4,14 @@ const CHAPA_API_BASE = (
 
 const REQUEST_TIMEOUT_MS = Number(process.env.CHAPA_TIMEOUT_MS) || 15000;
 
+// Chapa validates these fields and rejects the whole request when exceeded.
+const LIMITS = {
+  title: 16,
+  description: 100,
+  name: 30,
+  email: 50
+};
+
 class ChapaError extends Error {
   constructor(message, { code = 'CHAPA_ERROR', statusCode, details } = {}) {
     super(message);
@@ -22,6 +30,49 @@ const getSecretKey = () => {
     });
   }
   return secretKey;
+};
+
+const describe = (value) => {
+  if (Array.isArray(value)) {
+    return value.map(describe).filter(Boolean).join(', ');
+  }
+  if (value && typeof value === 'object') {
+    return Object.entries(value)
+      .map(([key, item]) => {
+        const text = describe(item);
+        return text ? `${key}: ${text}` : '';
+      })
+      .filter(Boolean)
+      .join('; ');
+  }
+  return value === null || value === undefined ? '' : String(value).trim();
+};
+
+// Chapa sometimes returns validation errors as an object instead of a string.
+const extractMessage = (payload, fallback) => {
+  const message = describe(payload && payload.message);
+  if (message) return message;
+  const errors = describe(payload && payload.errors);
+  if (errors) return errors;
+  return fallback;
+};
+
+const plainText = (value, maxLength, fallback = '') => {
+  const text = String(value || '')
+    .replace(/[^A-Za-z0-9 ._-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength)
+    .trim();
+  return text || fallback;
+};
+
+const safeEmail = (value) => {
+  const email = String(value || '').trim();
+  if (email.length > LIMITS.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return '';
+  }
+  return email;
 };
 
 const chapaRequest = async (path, options = {}, { requireSuccess = true } = {}) => {
@@ -48,8 +99,10 @@ const chapaRequest = async (path, options = {}, { requireSuccess = true } = {}) 
 
     if (!response.ok) {
       throw new ChapaError(
-        (payload && payload.message) ||
-          `Chapa request failed with status ${response.status}`,
+        extractMessage(
+          payload,
+          `Chapa request failed with status ${response.status}`
+        ),
         {
           code: 'CHAPA_REQUEST_FAILED',
           statusCode: response.status,
@@ -60,7 +113,7 @@ const chapaRequest = async (path, options = {}, { requireSuccess = true } = {}) 
 
     if (requireSuccess && (!payload || payload.status !== 'success')) {
       throw new ChapaError(
-        (payload && payload.message) || 'Chapa did not accept the request',
+        extractMessage(payload, 'Chapa did not accept the request'),
         {
           code: 'CHAPA_REQUEST_FAILED',
           statusCode: response.status,
@@ -97,20 +150,25 @@ const initializeTransaction = async ({
   title,
   description
 }) => {
+  const validEmail = safeEmail(email);
   const payload = await chapaRequest('/transaction/initialize', {
     method: 'POST',
     body: JSON.stringify({
       amount: Number(amount).toFixed(2),
       currency,
-      email,
-      first_name: firstName,
-      last_name: lastName,
+      ...(validEmail ? { email: validEmail } : {}),
+      first_name: plainText(firstName, LIMITS.name, 'DiDa'),
+      last_name: plainText(lastName, LIMITS.name, 'Passenger'),
       tx_ref: txRef,
       return_url: returnUrl,
       callback_url: callbackUrl,
       customization: {
-        title,
-        description
+        title: plainText(title, LIMITS.title, 'DiDa'),
+        description: plainText(
+          description,
+          LIMITS.description,
+          'Wallet top-up'
+        )
       }
     })
   });
