@@ -31,6 +31,7 @@ class DidaIcons {
   static const coins = PhosphorIconsRegular.coins;
   static const bus = PhosphorIconsRegular.bus;
   static const mapPin = PhosphorIconsRegular.mapPin;
+  static const route = PhosphorIconsRegular.path;
   static const clock = PhosphorIconsRegular.clock;
   static const receipt = PhosphorIconsRegular.receipt;
   static const chartLine = PhosphorIconsRegular.chartLine;

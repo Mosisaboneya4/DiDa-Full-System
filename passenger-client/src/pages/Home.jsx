@@ -134,6 +134,14 @@ const Home = () => {
           <p className="text-sm text-gray-500">Live bus locations</p>
         </button>
         <button
+          onClick={() => navigate('/routes')}
+          className="bg-white rounded-lg shadow p-4 text-left hover:shadow-md transition-shadow"
+        >
+          <div className="text-2xl mb-2">🗺️</div>
+          <p className="font-semibold text-gray-800">Bus Routes</p>
+          <p className="text-sm text-gray-500">Routes and fares</p>
+        </button>
+        <button
           onClick={() => navigate('/notifications')}
           className="bg-white rounded-lg shadow p-4 text-left hover:shadow-md transition-shadow"
         >

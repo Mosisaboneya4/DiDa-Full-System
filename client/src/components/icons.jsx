@@ -252,3 +252,19 @@ export const CalendarIcon = (props) => (
     <path d="M16 3v4M8 3v4M3 11h18" />
   </Icon>
 );
+
+export const DatabaseIcon = (props) => (
+  <Icon {...props}>
+    <ellipse cx="12" cy="5" rx="8" ry="3" />
+    <path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5" />
+    <path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6" />
+  </Icon>
+);
+
+export const DownloadIcon = (props) => (
+  <Icon {...props}>
+    <path d="M12 3v12" />
+    <path d="m7 10 5 5 5-5" />
+    <path d="M5 21h14" />
+  </Icon>
+);

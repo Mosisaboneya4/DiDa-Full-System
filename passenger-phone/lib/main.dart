@@ -21,6 +21,7 @@ import 'driver_tracking.dart';
 import 'format.dart';
 import 'l10n.dart';
 import 'onboarding.dart';
+import 'routes_screen.dart';
 
 const _phonePayChannel = MethodChannel('com.dida.passenger_phone/phone_pay');
 const _phonePayTokenLifetimeSeconds = 120;
@@ -324,6 +325,12 @@ class _PassengerDashboardState extends State<PassengerDashboard>
   Future<void> _openNotifications() async {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => NotificationsPage(token: widget.token)),
+    );
+  }
+
+  Future<void> _openRoutes() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => RoutesPage(token: widget.token)),
     );
   }
 
@@ -633,6 +640,7 @@ class _PassengerDashboardState extends State<PassengerDashboard>
               showPhonePay: _showPhonePay,
               onViewTrips: () => setState(() => tab = 1),
               onOpenNotifications: _openNotifications,
+              onOpenRoutes: _openRoutes,
               onMessage: _message,
               onlineDrivers: _onlineDrivers,
               myLocation: _myPosition,
@@ -685,6 +693,7 @@ class _HomeView extends StatelessWidget {
     required this.showPhonePay,
     required this.onViewTrips,
     required this.onOpenNotifications,
+    required this.onOpenRoutes,
     required this.onMessage,
     required this.onOpenTracking,
     this.onlineDrivers = const <OnlineDriver>[],
@@ -703,6 +712,7 @@ class _HomeView extends StatelessWidget {
   final bool showPhonePay;
   final VoidCallback onViewTrips;
   final VoidCallback onOpenNotifications;
+  final VoidCallback onOpenRoutes;
   final void Function(Object) onMessage;
   final List<OnlineDriver> onlineDrivers;
   final Position? myLocation;
@@ -870,6 +880,50 @@ class _HomeView extends StatelessWidget {
                               ?.copyWith(color: DidaColors.accent),
                         ),
                       ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                AppCard(
+                  padding: const EdgeInsets.all(18),
+                  onTap: onOpenRoutes,
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: DidaColors.accent.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          DidaIcons.route,
+                          size: 20,
+                          color: DidaColors.accent,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              tr('busRoutes'),
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              tr('busRoutesHint'),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right,
+                        color: DidaColors.textSecondary,
+                      ),
                     ],
                   ),
                 ),

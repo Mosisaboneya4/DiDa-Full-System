@@ -10,6 +10,7 @@ import Cards from './pages/Cards';
 import AddCard from './pages/AddCard';
 import Wallet from './pages/Wallet';
 import Trips from './pages/Trips';
+import RoutesPage from './pages/Routes';
 import Profile from './pages/Profile';
 import Notifications from './pages/Notifications';
 import TrackBus from './pages/TrackBus';
@@ -47,6 +48,11 @@ function App() {
             <Route path="/trips" element={
               <ProtectedRoute>
                 <Trips />
+              </ProtectedRoute>
+            } />
+            <Route path="/routes" element={
+              <ProtectedRoute>
+                <RoutesPage />
               </ProtectedRoute>
             } />
             <Route path="/profile" element={

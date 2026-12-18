@@ -14,6 +14,7 @@ const {
   updateConfig,
   getDashboardStats
 } = require('../controllers/adminController');
+const backupController = require('../controllers/backupController');
 
 // All admin routes require admin role
 router.use(verifyToken, requireRole('admin'));
@@ -30,6 +31,12 @@ router.delete('/nfc-cards/:id', deleteNfcCard);
 
 router.get('/config', getConfig);
 router.put('/config', updateConfig);
+
+// Data backups (UC-19)
+router.get('/backups', backupController.listBackups);
+router.post('/backups', backupController.create);
+router.get('/backups/:id/download', backupController.download);
+router.delete('/backups/:id', backupController.remove);
 
 router.get('/dashboard-stats', getDashboardStats);
 

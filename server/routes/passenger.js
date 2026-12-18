@@ -51,6 +51,9 @@ router.put('/notifications/read', passengerController.markNotificationsRead);
 // Live bus tracking
 router.get('/bus/track', passengerController.getBusTracking);
 
+// Routes and fares
+router.get('/routes', passengerController.getRoutes);
+
 // Complaints
 router.post('/complaint', passengerController.createComplaint);
 router.get('/complaints', passengerController.getMyComplaints);

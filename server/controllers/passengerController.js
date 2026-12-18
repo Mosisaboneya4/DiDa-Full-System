@@ -352,6 +352,20 @@ exports.getBusTracking = async (req, res) => {
   }
 };
 
+// List all available bus routes for passengers (UC-22)
+exports.getRoutes = async (req, res) => {
+  try {
+    const routes = await Route.find()
+      .select('routeName startStop endStop stops fareAmount')
+      .sort({ routeName: 1 })
+      .lean();
+
+    res.json({ success: true, data: routes });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 // Submit a passenger complaint
 exports.createComplaint = async (req, res) => {
   try {

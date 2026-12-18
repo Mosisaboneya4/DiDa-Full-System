@@ -359,6 +359,15 @@ const _strings = <String, Map<String, String>>{
     'locationOffMap': 'Turn on location to see yourself on the map',
     'locationPermissionNeeded':
         'Allow location access to see yourself on the map',
+    // Bus routes
+    'busRoutes': 'Bus routes',
+    'busRoutesSubtitle': 'Routes and fares',
+    'busRoutesHint': 'View all routes and fares',
+    'fare': 'Fare',
+    'stops': 'Stops',
+    'noRoutesAvailable': 'No routes available yet',
+    'noRoutesMessage':
+        'Routes added by the transport authority will appear here.',
   },
   'am': {
     // Shared
@@ -676,5 +685,14 @@ const _strings = <String, Map<String, String>>{
         'እያንዳንዱ አውቶቡስ ምን ያህል ርቀት ላይ እንደሆነ ለማየት ቦታን ያብሩ',
     'locationOffMap': 'ራስዎን በካርታው ላይ ለማየት ቦታን ያብሩ',
     'locationPermissionNeeded': 'ራስዎን በካርታው ላይ ለማየት የቦታ ፈቃድ ይስጡ',
+    // Bus routes
+    'busRoutes': 'የአውቶቡስ መስመሮች',
+    'busRoutesSubtitle': 'መስመሮች እና ተርፎች',
+    'busRoutesHint': 'ሁሉንም መስመሮች እና ተርፎች ይመልከቱ',
+    'fare': 'ተርፍ',
+    'stops': 'ማቆሚያዎች',
+    'noRoutesAvailable': 'እስካሁን ምንም መስመር የለም',
+    'noRoutesMessage':
+        'በትራንስፖርት ባለስልጣን የተጨመሩ መስመሮች እዚህ ይታያሉ።',
   },
 };

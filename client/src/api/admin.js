@@ -44,3 +44,32 @@ export const updateConfig = async (config) => {
   const response = await api.put('/api/admin/config', config);
   return response.data;
 };
+
+export const getBackups = async () => {
+  const response = await api.get('/api/admin/backups');
+  return response.data;
+};
+
+export const createBackup = async () => {
+  const response = await api.post('/api/admin/backups');
+  return response.data;
+};
+
+export const deleteBackup = async (id) => {
+  const response = await api.delete(`/api/admin/backups/${id}`);
+  return response.data;
+};
+
+export const downloadBackup = async (id, fallbackFilename) => {
+  const response = await api.get(`/api/admin/backups/${id}/download`, {
+    responseType: 'blob',
+  });
+
+  const disposition = response.headers?.['content-disposition'] || '';
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  const filename = match
+    ? match[1]
+    : fallbackFilename || `dida-backup-${id}.json`;
+
+  return { blob: response.data, filename };
+};
