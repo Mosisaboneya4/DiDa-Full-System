@@ -110,7 +110,7 @@ const Complaints = () => {
     <DashboardLayout
       eyebrow="Operations"
       title="Complaints"
-      description="Passenger feedback and service issues reported across the operator's network."
+      description="Passenger and driver feedback reported across the operator's network."
       actions={
         <Badge tone={pendingCount > 0 ? 'amber' : 'green'} dot>
           {pendingCount > 0 ? `${pendingCount} pending` : 'All caught up'}
@@ -184,7 +184,7 @@ const Complaints = () => {
                   title={complaints.length === 0 ? 'No complaints yet' : 'No matching complaints'}
                   description={
                     complaints.length === 0
-                      ? 'Passenger reports will appear here as they are submitted.'
+                      ? 'Passenger and driver reports will appear here as they are submitted.'
                       : 'Try a different search term or status filter.'
                   }
                 />
@@ -223,6 +223,11 @@ const Complaints = () => {
                                 </p>
                                 <p className="truncate text-xs text-muted">
                                   {complaint.reporterId?.email || 'No email'}
+                                  {complaint.reporterRole === 'driver'
+                                    ? ' · Driver'
+                                    : complaint.reporterRole === 'passenger'
+                                      ? ' · Passenger'
+                                      : ''}
                                 </p>
                               </div>
                             </div>

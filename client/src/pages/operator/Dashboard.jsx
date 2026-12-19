@@ -28,6 +28,12 @@ const quickLinks = [
     icon: ChartIcon,
   },
   {
+    to: '/operator/performance',
+    label: 'Driver performance',
+    description: 'Trips, passengers, and time online',
+    icon: TrendingIcon,
+  },
+  {
     to: '/operator/complaints',
     label: 'Complaints',
     description: 'Review and resolve passenger issues',

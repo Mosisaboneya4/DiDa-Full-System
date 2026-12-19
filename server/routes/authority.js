@@ -14,6 +14,7 @@ const {
   getReports,
   getDashboardStats
 } = require('../controllers/authorityController');
+const profileController = require('../controllers/profileController');
 
 // All authority routes require transport_authority role
 router.use(verifyToken, requireRole('transport_authority'));
@@ -33,5 +34,9 @@ router.post('/assign-route', assignRouteToBus);
 router.get('/reports', getReports);
 
 router.get('/dashboard-stats', getDashboardStats);
+
+// Own profile (UC-21)
+router.get('/profile', profileController.getProfile);
+router.put('/profile', profileController.updateProfile);
 
 module.exports = router;

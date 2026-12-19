@@ -19,6 +19,7 @@ import Buses from './pages/operator/Buses';
 import Drivers from './pages/operator/Drivers';
 import AssignDriver from './pages/operator/AssignDriver';
 import Revenue from './pages/operator/Revenue';
+import Performance from './pages/operator/Performance';
 import Complaints from './pages/operator/Complaints';
 import OperatorProfile from './pages/operator/Profile';
 
@@ -84,6 +85,11 @@ function App() {
           <Route path="/operator/drivers" element={
             <ProtectedRoute allowedRoles={['bus_operator']}>
               <Drivers />
+            </ProtectedRoute>
+          } />
+          <Route path="/operator/performance" element={
+            <ProtectedRoute allowedRoles={['bus_operator']}>
+              <Performance />
             </ProtectedRoute>
           } />
           <Route path="/operator/assign-driver" element={

@@ -25,6 +25,14 @@ const driverSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  onlineSince: {
+    type: Date,
+    default: null
+  },
+  totalOnlineSeconds: {
+    type: Number,
+    default: 0
+  },
   location: {
     latitude: Number,
     longitude: Number

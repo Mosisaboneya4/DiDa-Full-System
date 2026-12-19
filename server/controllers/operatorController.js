@@ -404,6 +404,116 @@ const getDashboardStats = async (req, res) => {
   }
 };
 
+// Per-driver performance for the operator console (UC-13). Trips and
+// passengers come from completed tickets; online time is accumulated by the
+// go-online/go-offline endpoints plus the current live session.
+const getDriverPerformance = async (req, res) => {
+  try {
+    const [drivers, ticketStats] = await Promise.all([
+      Driver.find()
+        .populate('userId', 'fullName email phone')
+        .populate('assignedBusId', 'plateNumber')
+        .lean(),
+      Ticket.aggregate([
+        { $match: { status: 'Completed' } },
+        {
+          $group: {
+            _id: '$driverId',
+            tripsCompleted: { $sum: 1 },
+            passengers: { $addToSet: '$passengerId' },
+            revenue: { $sum: '$fareAmount' },
+            lastTripAt: { $max: '$createdAt' }
+          }
+        }
+      ])
+    ]);
+
+    const statsByDriver = new Map(
+      ticketStats.map((row) => [String(row._id), row])
+    );
+    const now = Date.now();
+    // The driver app sends a location heartbeat every 10 seconds while online.
+    // If it stops (app closed or signal lost), stop counting the live session
+    // after a short grace period instead of inflating time online forever.
+    const heartbeatGraceMs = 60 * 1000;
+
+    const rows = drivers.map((driver) => {
+      const stats = statsByDriver.get(String(driver._id));
+      let liveSeconds = 0;
+      if (driver.isOnline && driver.onlineSince) {
+        const startedAt = new Date(driver.onlineSince).getTime();
+        const heartbeatAt = driver.lastLocationUpdate
+          ? new Date(driver.lastLocationUpdate).getTime()
+          : null;
+        const stale =
+          heartbeatAt !== null &&
+          now - heartbeatAt > heartbeatGraceMs &&
+          heartbeatAt >= startedAt;
+        const endedAt = stale ? heartbeatAt + heartbeatGraceMs : now;
+        liveSeconds = Math.max(0, (endedAt - startedAt) / 1000);
+      }
+
+      return {
+        driverId: driver._id,
+        fullName: driver.fullName || driver.userId?.fullName || 'Driver',
+        email: driver.userId?.email || '',
+        phone: driver.userId?.phone || '',
+        licenseNumber: driver.licenseNumber || '',
+        assignedBus: driver.assignedBusId
+          ? {
+              id: driver.assignedBusId._id,
+              plateNumber: driver.assignedBusId.plateNumber
+            }
+          : null,
+        isOnline: Boolean(driver.isOnline),
+        tripsCompleted: stats?.tripsCompleted || 0,
+        passengersServed: stats?.passengers?.length || 0,
+        revenue: roundMoney(stats?.revenue || 0),
+        timeOnlineSeconds: Math.max(
+          0,
+          Math.round((driver.totalOnlineSeconds || 0) + liveSeconds)
+        ),
+        lastTripAt: stats?.lastTripAt || null
+      };
+    });
+
+    rows.sort(
+      (a, b) =>
+        b.tripsCompleted - a.tripsCompleted ||
+        a.fullName.localeCompare(b.fullName)
+    );
+
+    const totals = rows.reduce(
+      (sum, row) => ({
+        drivers: sum.drivers + 1,
+        tripsCompleted: sum.tripsCompleted + row.tripsCompleted,
+        passengersServed: sum.passengersServed + row.passengersServed,
+        revenue: roundMoney(sum.revenue + row.revenue),
+        timeOnlineSeconds: sum.timeOnlineSeconds + row.timeOnlineSeconds
+      }),
+      {
+        drivers: 0,
+        tripsCompleted: 0,
+        passengersServed: 0,
+        revenue: 0,
+        timeOnlineSeconds: 0
+      }
+    );
+
+    res.json({
+      success: true,
+      message: 'Driver performance retrieved successfully',
+      data: { drivers: rows, totals }
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message,
+      data: null
+    });
+  }
+};
+
 module.exports = {
   getBuses,
   updateBus,
@@ -412,5 +522,6 @@ module.exports = {
   getRevenue,
   getComplaints,
   updateComplaint,
-  getDashboardStats
+  getDashboardStats,
+  getDriverPerformance
 };

@@ -287,6 +287,12 @@ const _strings = <String, Map<String, String>>{
     'promotions': 'Promotions & offers',
     'notificationsNote': 'These preferences are stored on this device.',
     'notificationsEmpty': 'No notifications yet',
+    'notificationsOffline': "You're offline. Showing saved notifications.",
+    'notificationsOfflineEmpty':
+        "You're offline. Notifications will be delivered when you reconnect.",
+    'notificationsQueued':
+        'Saved on this device. It will sync when you reconnect.',
+    'newNotification': 'New notification',
     'markAllRead': 'Mark all as read',
     'allRead': 'All caught up',
 
@@ -615,6 +621,12 @@ const _strings = <String, Map<String, String>>{
     'promotions': 'ማስተዋወቂያዎች እና ቅናሾች',
     'notificationsNote': 'እነዚህ ምርጫዎች በዚህ መሳሪያ ላይ ይቀመጣሉ።',
     'notificationsEmpty': 'እስካሁን ማሳወቂያ የለም',
+    'notificationsOffline': 'ከመስመር ውጭ ነዎት። የተቀመጡ ማሳወቂያዎችን በማሳየት ላይ።',
+    'notificationsOfflineEmpty':
+        'ከመስመር ውጭ ነዎት። እንደገና ሲገናኙ ማሳወቂያዎች ይደርሳሉ።',
+    'notificationsQueued':
+        'በዚህ መሳሪያ ተቀምጧል። እንደገና ሲገናኙ ይመሳሰላል።',
+    'newNotification': 'አዲስ ማሳወቂያ',
     'markAllRead': 'ሁሉንም እንደተነበበ ምልክት አድርግ',
     'allRead': 'ሁሉም ተነቧል',
 

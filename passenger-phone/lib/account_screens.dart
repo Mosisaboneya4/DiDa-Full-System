@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dida_ui/dida_ui.dart';
 import 'package:flutter/material.dart';
 
@@ -5,6 +7,7 @@ import 'api.dart';
 import 'app_settings.dart';
 import 'format.dart';
 import 'l10n.dart';
+import 'notification_store.dart';
 
 void showAppMessage(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
@@ -1110,59 +1113,166 @@ class _NotificationsPageState extends State<NotificationsPage> {
   List<dynamic> _items = [];
   int _unread = 0;
   bool _loading = true;
-  String? _error;
+  bool _syncing = false;
+  bool _offline = false;
+  bool _pendingRead = false;
+  List<String> _pendingReadIds = const [];
+  Timer? _pollTimer;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _restore();
+    _pollTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && !_syncing) unawaited(_refresh(silent: true));
+    });
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  NotificationSnapshot get _snapshot => NotificationSnapshot(
+    items: _items,
+    unreadCount: _unread,
+    pendingRead: _pendingRead,
+    pendingReadIds: _pendingReadIds,
+    offline: _offline,
+  );
+
+  void _apply(NotificationSnapshot snapshot) {
+    if (!mounted) return;
     setState(() {
-      _loading = true;
-      _error = null;
+      _items = snapshot.items;
+      _unread = snapshot.unreadCount;
+      _offline = snapshot.offline;
+      _pendingRead = snapshot.pendingRead;
+      _pendingReadIds = snapshot.pendingReadIds;
+      _loading = false;
     });
-    try {
-      final result = await Api.request(
-        'GET',
-        '/api/passenger/notifications',
-        token: widget.token,
-      );
-      if (!mounted) return;
+  }
+
+  Future<void> _restore() async {
+    final cached = await NotificationStore.loadCached(widget.token);
+    if (!mounted) return;
+    if (cached.hasCache) {
+      _apply(cached);
+    }
+    await _refresh(silent: cached.hasCache);
+  }
+
+  Future<void> _refresh({bool silent = false}) async {
+    if (_syncing) return;
+    if (mounted) {
       setState(() {
-        _items = List<dynamic>.from(result['data'] as List? ?? const []);
-        _unread = (result['unreadCount'] as num?)?.toInt() ?? 0;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = errorMessage(e);
-        _loading = false;
+        _syncing = true;
+        if (!silent) _loading = _items.isEmpty;
       });
     }
+    final snapshot = await NotificationStore.sync(widget.token);
+    if (!mounted) return;
+    setState(() {
+      _syncing = false;
+      _items = snapshot.items;
+      _unread = snapshot.unreadCount;
+      _offline = snapshot.offline;
+      _pendingRead = snapshot.pendingRead;
+      _pendingReadIds = snapshot.pendingReadIds;
+      _loading = false;
+    });
   }
 
   Future<void> _markAllRead() async {
-    try {
-      await Api.request(
-        'PUT',
-        '/api/passenger/notifications/read',
-        token: widget.token,
+    final snapshot = await NotificationStore.markAllRead(
+      widget.token,
+      _snapshot,
+    );
+    _apply(snapshot);
+    if (!mounted) return;
+    showAppMessage(
+      context,
+      snapshot.pendingRead ? tr('notificationsQueued') : tr('allRead'),
+    );
+  }
+
+  Future<void> _openNotification(Map<String, dynamic> item) async {
+    final id = item['_id']?.toString();
+    if (id != null && item['isRead'] != true) {
+      final snapshot = await NotificationStore.markRead(
+        widget.token,
+        _snapshot,
+        id,
       );
-      if (!mounted) return;
-      setState(() {
-        _unread = 0;
-        _items = _items.map((item) {
-          if (item is! Map) return item;
-          return Map<String, dynamic>.from(item)..['isRead'] = true;
-        }).toList();
-      });
-      showAppMessage(context, tr('allRead'));
-    } catch (e) {
-      if (mounted) showAppMessage(context, errorMessage(e));
+      _apply(snapshot);
     }
+    if (!mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: DidaColors.surface,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item['title']?.toString() ?? '',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  item['message']?.toString() ?? '',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  tripTimeText(item['createdAt']),
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    child: Text(tr('close')),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _offlineBanner() {
+    return Container(
+      margin: const EdgeInsets.only(top: 6, bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: DidaColors.accent.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: DidaColors.accent.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          const Icon(DidaIcons.wifiSlash, size: 18, color: DidaColors.accent),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              tr('notificationsOffline'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -1170,39 +1280,50 @@ class _NotificationsPageState extends State<NotificationsPage> {
     return _PageShell(
       title: tr('notifications'),
       subtitle: tr('notificationsSubtitle'),
-      trailing: _unread > 0
-          ? TextButton(onPressed: _markAllRead, child: Text(tr('markAllRead')))
-          : null,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_unread > 0)
+            TextButton(
+              onPressed: _markAllRead,
+              child: Text(tr('markAllRead')),
+            ),
+          IconButton(
+            onPressed: _syncing ? null : () => _refresh(),
+            tooltip: tr('tryAgain'),
+            icon: _syncing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(DidaIcons.refresh),
+          ),
+        ],
+      ),
       children: [
+        if (_offline) _offlineBanner(),
         if (_loading)
           const Padding(
             padding: EdgeInsets.only(top: 60),
             child: Center(child: CircularProgressIndicator()),
           )
-        else if (_error != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 20),
-            child: Column(
-              children: [
-                _InlineError(_error!),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: _load,
-                  icon: const Icon(DidaIcons.refresh),
-                  label: Text(tr('tryAgain')),
-                ),
-              ],
-            ),
-          )
         else if (_items.isEmpty)
-          EmptyState(
-            icon: DidaIcons.bell,
-            title: tr('notificationsEmpty'),
-            message: tr('notificationsNote'),
+          Padding(
+            padding: const EdgeInsets.only(top: 30),
+            child: EmptyState(
+              icon: _offline ? DidaIcons.wifiSlash : DidaIcons.bell,
+              title: _offline
+                  ? tr('notificationsOfflineEmpty')
+                  : tr('notificationsEmpty'),
+              message: tr('notificationsNote'),
+            ),
           )
         else
           ..._items.map((item) {
-            final map = item is Map ? item : const {};
+            final map = item is Map
+                ? Map<String, dynamic>.from(item)
+                : <String, dynamic>{};
             final read = map['isRead'] == true;
             final type = map['type']?.toString() ?? 'system';
             final icon = switch (type) {
@@ -1212,66 +1333,70 @@ class _NotificationsPageState extends State<NotificationsPage> {
             };
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: AppCard(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: read
-                            ? DidaColors.surface2
-                            : DidaColors.accent.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(12),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _openNotification(map),
+                child: AppCard(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: read
+                              ? DidaColors.surface2
+                              : DidaColors.accent.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          icon,
+                          size: 20,
+                          color: read
+                              ? DidaColors.textSecondary
+                              : DidaColors.accent,
+                        ),
                       ),
-                      child: Icon(
-                        icon,
-                        size: 20,
-                        color: read
-                            ? DidaColors.textSecondary
-                            : DidaColors.accent,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  map['title']?.toString() ?? '',
-                                  style: Theme.of(context).textTheme.titleSmall,
-                                ),
-                              ),
-                              if (!read)
-                                Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: const BoxDecoration(
-                                    color: DidaColors.accent,
-                                    shape: BoxShape.circle,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    map['title']?.toString() ?? '',
+                                    style: Theme.of(context).textTheme.titleSmall,
                                   ),
                                 ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            map['message']?.toString() ?? '',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            tripTimeText(map['createdAt']),
-                            style: Theme.of(context).textTheme.labelSmall,
-                          ),
-                        ],
+                                if (!read)
+                                  Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: const BoxDecoration(
+                                      color: DidaColors.accent,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              map['message']?.toString() ?? '',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              tripTimeText(map['createdAt']),
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             );

@@ -36,6 +36,21 @@ const notificationSchema = new mongoose.Schema({
   isRead: {
     type: Boolean,
     default: false
+  },
+  readAt: {
+    type: Date,
+    default: null
+  },
+  // Set when a passenger device acknowledges receipt. A notification created
+  // while the device is offline stays null until the next successful sync.
+  deliveredAt: {
+    type: Date,
+    default: null
+  },
+  pushState: {
+    type: String,
+    enum: ['queued', 'sent', 'failed'],
+    default: 'queued'
   }
 }, {
   timestamps: true

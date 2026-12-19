@@ -44,9 +44,12 @@ router.get('/wallet/transactions', passengerController.getTransactions);
 // Trips
 router.get('/trips/history', passengerController.getTripHistory);
 
-// Notifications
+// Notifications (UC-08)
 router.get('/notifications', passengerController.getNotifications);
 router.put('/notifications/read', passengerController.markNotificationsRead);
+router.put('/notifications/delivered', passengerController.ackNotifications);
+router.post('/devices', passengerController.registerDevice);
+router.delete('/devices/:token', passengerController.unregisterDevice);
 
 // Live bus tracking
 router.get('/bus/track', passengerController.getBusTracking);

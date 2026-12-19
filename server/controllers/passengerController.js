@@ -5,6 +5,7 @@ const Wallet = require('../models/Wallet');
 const Ticket = require('../models/Ticket');
 const Transaction = require('../models/Transaction');
 const Notification = require('../models/Notification');
+const Device = require('../models/Device');
 const Complaint = require('../models/Complaint');
 const Driver = require('../models/Driver');
 const Route = require('../models/Route');
@@ -287,17 +288,57 @@ exports.getTripHistory = async (req, res) => {
 // Get Fare/System Notifications
 exports.getNotifications = async (req, res) => {
   try {
-    const notifications = await Notification.find({ passengerId: req.user._id })
-      .populate('routeId', 'routeName')
-      .sort({ createdAt: -1 })
-      .limit(50);
+    const [notifications, unreadCount, pendingCount] = await Promise.all([
+      Notification.find({ passengerId: req.user._id })
+        .populate('routeId', 'routeName')
+        .sort({ createdAt: -1 })
+        .limit(50),
+      Notification.countDocuments({
+        passengerId: req.user._id,
+        isRead: false
+      }),
+      Notification.countDocuments({
+        passengerId: req.user._id,
+        deliveredAt: null
+      })
+    ]);
 
-    const unreadCount = await Notification.countDocuments({
-      passengerId: req.user._id,
-      isRead: false
+    res.json({
+      success: true,
+      data: notifications,
+      unreadCount,
+      pendingCount,
+      serverTime: new Date().toISOString()
     });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
 
-    res.json({ success: true, data: notifications, unreadCount });
+// The passenger app calls this after storing notifications on the device, so
+// the server can distinguish queued notifications from delivered ones.
+exports.ackNotifications = async (req, res) => {
+  try {
+    const ids = Array.isArray(req.body.ids)
+      ? req.body.ids
+          .map((id) => String(id))
+          .filter((id) => /^[a-f\d]{24}$/i.test(id))
+      : [];
+
+    if (ids.length === 0) {
+      return res.json({ success: true, updated: 0 });
+    }
+
+    const result = await Notification.updateMany(
+      {
+        _id: { $in: ids },
+        passengerId: req.user._id,
+        deliveredAt: null
+      },
+      { $set: { deliveredAt: new Date() } }
+    );
+
+    res.json({ success: true, updated: result.modifiedCount });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -305,11 +346,96 @@ exports.getNotifications = async (req, res) => {
 
 exports.markNotificationsRead = async (req, res) => {
   try {
-    await Notification.updateMany(
-      { passengerId: req.user._id, isRead: false },
-      { $set: { isRead: true } }
+    const filter = { passengerId: req.user._id, isRead: false };
+
+    // Without `ids` every unread notification is marked read. With `ids` only
+    // the opened notifications are updated.
+    if (Array.isArray(req.body?.ids)) {
+      const ids = req.body.ids
+        .map((id) => String(id))
+        .filter((id) => /^[a-f\d]{24}$/i.test(id));
+
+      if (ids.length === 0) {
+        return res.json({
+          success: true,
+          message: 'Notifications marked as read',
+          updated: 0
+        });
+      }
+      filter._id = { $in: ids };
+    }
+
+    const result = await Notification.updateMany(
+      filter,
+      { $set: { isRead: true, readAt: new Date() } }
     );
-    res.json({ success: true, message: 'Notifications marked as read' });
+
+    res.json({
+      success: true,
+      message: 'Notifications marked as read',
+      updated: result.modifiedCount
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// Register (or refresh) this device for push delivery. The install id is also
+// used by the app's notification sync, so registration is idempotent.
+exports.registerDevice = async (req, res) => {
+  try {
+    const token = String(req.body.token || '').trim();
+
+    if (!token) {
+      return res.status(400).json({
+        success: false,
+        message: 'Device token is required'
+      });
+    }
+
+    const platform = ['android', 'ios', 'web'].includes(req.body.platform)
+      ? req.body.platform
+      : 'unknown';
+    const notificationsEnabled = req.body.notificationsEnabled !== false;
+
+    const device = await Device.findOneAndUpdate(
+      { userId: req.user._id, token },
+      {
+        $set: {
+          platform,
+          notificationsEnabled,
+          lastSeenAt: new Date()
+        }
+      },
+      {
+        new: true,
+        upsert: true,
+        setDefaultsOnInsert: true
+      }
+    );
+
+    res.json({
+      success: true,
+      message: 'Device registered',
+      data: {
+        id: device._id,
+        notificationsEnabled: device.notificationsEnabled
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+exports.unregisterDevice = async (req, res) => {
+  try {
+    const token = String(req.params.token || '').trim();
+
+    if (token) {
+      await Device.deleteOne({ userId: req.user._id, token });
+    }
+
+    res.json({ success: true, message: 'Device removed' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -524,6 +650,7 @@ exports.deleteAccount = async (req, res) => {
     await Ticket.deleteMany({ passengerId: userId });
     await Complaint.deleteMany({ reporterId: userId, reporterRole: 'passenger' });
     await Notification.deleteMany({ passengerId: userId });
+    await Device.deleteMany({ userId });
     await PhonePayToken.deleteMany({ passengerId: userId });
 
     // Deactivate cards (soft delete)

@@ -39,3 +39,8 @@ export const updateComplaint = async (id, complaintData) => {
   const response = await api.put(`/api/operator/complaints/${id}`, complaintData);
   return response.data;
 };
+
+export const getDriverPerformance = async () => {
+  const response = await api.get('/api/operator/drivers/performance');
+  return response.data;
+};

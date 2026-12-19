@@ -20,6 +20,7 @@ import 'chapa_checkout.dart';
 import 'driver_tracking.dart';
 import 'format.dart';
 import 'l10n.dart';
+import 'notification_store.dart';
 import 'onboarding.dart';
 import 'routes_screen.dart';
 
@@ -165,10 +166,12 @@ class _PassengerHomeState extends State<PassengerHome> {
 
   Future<void> _expireSession() async {
     if (!mounted || token == null) return;
+    final expiredToken = token;
     setState(() {
       token = null;
       user = null;
     });
+    unawaited(NotificationStore.reset(expiredToken));
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('token');
     await prefs.remove('user');
@@ -207,9 +210,11 @@ class _PassengerHomeState extends State<PassengerHome> {
   }
 
   Future<void> _logout() async {
+    final currentToken = token;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('token');
     await prefs.remove('user');
+    unawaited(NotificationStore.reset(currentToken));
     if (!mounted) return;
     setState(() {
       token = null;
@@ -268,7 +273,9 @@ class _PassengerDashboardState extends State<PassengerDashboard>
   List<OnlineDriver> _onlineDrivers = const <OnlineDriver>[];
   NfcAvailability? nfcAvailability;
   Timer? _driverPollTimer;
+  Timer? _notificationPollTimer;
   int _driverRequestId = 0;
+  int _unreadNotifications = 0;
   Position? _myPosition;
   bool _locationPrompted = false;
   bool _locationQuerying = false;
@@ -281,8 +288,14 @@ class _PassengerDashboardState extends State<PassengerDashboard>
     _load();
     _loadProfile();
     _checkNfc();
+    unawaited(_syncNotifications());
     _driverPollTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (mounted) unawaited(_loadOnlineDrivers());
+    });
+    // Poll so notifications created while the app was offline are delivered as
+    // soon as the device is back online (UC-08 Alternate A.2).
+    _notificationPollTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) unawaited(_syncNotifications(announce: true));
     });
   }
 
@@ -290,6 +303,7 @@ class _PassengerDashboardState extends State<PassengerDashboard>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _driverPollTimer?.cancel();
+    _notificationPollTimer?.cancel();
     super.dispose();
   }
 
@@ -298,6 +312,31 @@ class _PassengerDashboardState extends State<PassengerDashboard>
     if (state == AppLifecycleState.resumed) {
       unawaited(_loadOnlineDrivers());
       unawaited(_refreshMyLocation());
+      unawaited(_syncNotifications(announce: true));
+    }
+  }
+
+  Future<void> _syncNotifications({bool announce = false}) async {
+    final previous = _unreadNotifications;
+    final snapshot = await NotificationStore.sync(widget.token);
+    if (!mounted) return;
+    setState(() => _unreadNotifications = snapshot.unreadCount);
+
+    if (announce &&
+        !snapshot.offline &&
+        snapshot.unreadCount > previous &&
+        snapshot.items.isNotEmpty) {
+      final latest = snapshot.items.first;
+      final title = latest is Map
+          ? latest['title']?.toString()
+          : null;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            (title == null || title.isEmpty) ? tr('newNotification') : title,
+          ),
+        ),
+      );
     }
   }
 
@@ -326,6 +365,8 @@ class _PassengerDashboardState extends State<PassengerDashboard>
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => NotificationsPage(token: widget.token)),
     );
+    if (!mounted) return;
+    unawaited(_syncNotifications());
   }
 
   Future<void> _openRoutes() async {
@@ -640,6 +681,7 @@ class _PassengerDashboardState extends State<PassengerDashboard>
               showPhonePay: _showPhonePay,
               onViewTrips: () => setState(() => tab = 1),
               onOpenNotifications: _openNotifications,
+              unreadNotifications: _unreadNotifications,
               onOpenRoutes: _openRoutes,
               onMessage: _message,
               onlineDrivers: _onlineDrivers,
@@ -693,6 +735,7 @@ class _HomeView extends StatelessWidget {
     required this.showPhonePay,
     required this.onViewTrips,
     required this.onOpenNotifications,
+    this.unreadNotifications = 0,
     required this.onOpenRoutes,
     required this.onMessage,
     required this.onOpenTracking,
@@ -712,6 +755,7 @@ class _HomeView extends StatelessWidget {
   final bool showPhonePay;
   final VoidCallback onViewTrips;
   final VoidCallback onOpenNotifications;
+  final int unreadNotifications;
   final VoidCallback onOpenRoutes;
   final void Function(Object) onMessage;
   final List<OnlineDriver> onlineDrivers;
@@ -746,10 +790,45 @@ class _HomeView extends StatelessWidget {
                   tooltip: tr('liveTracking'),
                 ),
                 const SizedBox(width: 8),
-                CircleIconButton(
-                  icon: DidaIcons.bell,
-                  onTap: onOpenNotifications,
-                  tooltip: tr('notifications'),
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    CircleIconButton(
+                      icon: DidaIcons.bell,
+                      onTap: onOpenNotifications,
+                      tooltip: tr('notifications'),
+                    ),
+                    if (unreadNotifications > 0)
+                      Positioned(
+                        top: -3,
+                        right: -3,
+                        child: Container(
+                          constraints: const BoxConstraints(minWidth: 18),
+                          height: 18,
+                          padding: const EdgeInsets.symmetric(horizontal: 5),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: DidaColors.accent,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(
+                              color: DidaColors.background,
+                              width: 1.5,
+                            ),
+                          ),
+                          child: Text(
+                            unreadNotifications > 99
+                                ? '99+'
+                                : '$unreadNotifications',
+                            style: const TextStyle(
+                              color: DidaColors.onAccent,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              height: 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ),

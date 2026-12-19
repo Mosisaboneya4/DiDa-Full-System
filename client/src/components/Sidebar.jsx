@@ -14,6 +14,7 @@ import {
   SettingsIcon,
   ShieldIcon,
   TicketIcon,
+  TrendingIcon,
   UserIcon,
   UsersIcon,
   NfcIcon,
@@ -47,6 +48,7 @@ const navigation = {
       links: [
         { path: '/operator/buses', label: 'Buses', icon: BusIcon },
         { path: '/operator/drivers', label: 'Drivers', icon: IdCardIcon },
+        { path: '/operator/performance', label: 'Driver performance', icon: TrendingIcon },
         { path: '/operator/assign-driver', label: 'Assign driver', icon: RouteIcon },
       ],
     },

@@ -70,6 +70,7 @@ class Api {
     final response = switch (method) {
       'GET' => await http.get(uri, headers: headers),
       'DELETE' => await http.delete(uri, headers: headers),
+      'PUT' => await http.put(uri, headers: headers, body: jsonEncode(body ?? {})),
       _ => await http.post(uri, headers: headers, body: jsonEncode(body ?? {})),
     };
 
@@ -369,6 +370,12 @@ class _DriverHomeState extends State<DriverHome> {
     });
   }
 
+  Future<void> _updateUser(Map<String, dynamic> updated) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(DriverPrefs.user, jsonEncode(updated));
+    if (mounted) setState(() => user = updated);
+  }
+
   Future<void> _logout() async {
     await DriverBackground.stop();
     await DriverBackground.setScreenAwake(false);
@@ -453,6 +460,7 @@ class _DriverHomeState extends State<DriverHome> {
       token: token!,
       user: user!,
       onLogout: _logout,
+      onUserChanged: _updateUser,
       biometricEnabled: _biometricEnabled,
       onBiometricChanged: _setBiometric,
     );
@@ -714,6 +722,7 @@ class Dashboard extends StatefulWidget {
   final String token;
   final Map<String, dynamic> user;
   final VoidCallback onLogout;
+  final Future<void> Function(Map<String, dynamic>) onUserChanged;
   final bool biometricEnabled;
   final Future<void> Function(bool enabled) onBiometricChanged;
 
@@ -722,6 +731,7 @@ class Dashboard extends StatefulWidget {
     required this.token,
     required this.user,
     required this.onLogout,
+    required this.onUserChanged,
     required this.biometricEnabled,
     required this.onBiometricChanged,
   });
@@ -751,6 +761,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   int _tab = 0;
   Map<String, dynamic>? assignment;
   Map<String, dynamic>? summary;
+  late Map<String, dynamic> _user = Map<String, dynamic>.from(widget.user);
   bool online = false;
   bool busy = false;
   NfcAvailability? nfcAvailability;
@@ -780,6 +791,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _load();
+    _loadProfile();
     _checkNfc();
   }
 
@@ -1709,10 +1721,47 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _loadProfile() async {
+    try {
+      final result = await Api.request(
+        'GET',
+        '/api/driver/profile',
+        token: widget.token,
+      );
+      if (!mounted) return;
+      final updated = Map<String, dynamic>.from(result['data'] as Map);
+      setState(() => _user = updated);
+      await widget.onUserChanged(updated);
+    } catch (_) {
+      // The cached profile stays usable while offline.
+    }
+  }
+
+  Future<void> _openEditProfile() async {
+    final updated = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(
+        builder: (_) => _EditProfilePage(token: widget.token, user: _user),
+      ),
+    );
+    if (updated == null || !mounted) return;
+    setState(() => _user = updated);
+    await widget.onUserChanged(updated);
+    if (mounted) _showMessage('Profile updated successfully');
+  }
+
+  Future<void> _openComplaint() async {
+    final submitted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => _ComplaintPage(token: widget.token)),
+    );
+    if (submitted == true && mounted) {
+      _showMessage('Complaint submitted successfully');
+    }
+  }
+
   Widget _profileView() {
-    final name = widget.user['fullName']?.toString() ?? 'Driver';
-    final email = widget.user['email']?.toString() ?? '';
-    final phone = widget.user['phone']?.toString() ?? '';
+    final name = _user['fullName']?.toString() ?? 'Driver';
+    final email = _user['email']?.toString() ?? '';
+    final phone = _user['phone']?.toString() ?? '';
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 22),
@@ -1754,6 +1803,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                 child: Column(
                   children: [
                     ProfileRow(
+                      icon: DidaIcons.edit,
+                      label: 'Edit profile',
+                      onTap: _openEditProfile,
+                    ),
+                    const Divider(),
+                    ProfileRow(
                       icon: DidaIcons.bus,
                       label: 'Assigned route',
                       trailing: ConstrainedBox(
@@ -1774,6 +1829,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                       label: 'Notifications',
                       onTap: () =>
                           _showMessage('Notifications are coming soon'),
+                    ),
+                    const Divider(),
+                    ProfileRow(
+                      icon: DidaIcons.fileText,
+                      label: 'Give complaint',
+                      onTap: _openComplaint,
                     ),
                     const Divider(),
                     ProfileRow(
@@ -1991,6 +2052,326 @@ class _HistoryViewState extends State<_HistoryView> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _EditProfilePage extends StatefulWidget {
+  const _EditProfilePage({required this.token, required this.user});
+
+  final String token;
+  final Map<String, dynamic> user;
+
+  @override
+  State<_EditProfilePage> createState() => _EditProfilePageState();
+}
+
+class _EditProfilePageState extends State<_EditProfilePage> {
+  late final TextEditingController _name = TextEditingController(
+    text: widget.user['fullName']?.toString() ?? '',
+  );
+  late final TextEditingController _email = TextEditingController(
+    text: widget.user['email']?.toString() ?? '',
+  );
+  late final TextEditingController _phone = TextEditingController(
+    text: widget.user['phone']?.toString() ?? '',
+  );
+
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _email.dispose();
+    _phone.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final fullName = _name.text.trim();
+    final email = _email.text.trim();
+
+    if (fullName.isEmpty) {
+      setState(() => _error = 'Full name is required.');
+      return;
+    }
+
+    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+      setState(() => _error = 'Enter a valid email address.');
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+
+    try {
+      final result = await Api.request(
+        'PUT',
+        '/api/driver/profile',
+        token: widget.token,
+        body: {
+          'fullName': fullName,
+          'email': email,
+          'phone': _phone.text.trim(),
+        },
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(
+        Map<String, dynamic>.from(result['data'] as Map),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e is ApiException ? e.message : 'Could not update your profile.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: DidaColors.background,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            AppTopBar(
+              title: 'Edit profile',
+              subtitle: 'Driver account',
+              leading: CircleIconButton(
+                icon: DidaIcons.arrowLeft,
+                onTap: () => Navigator.of(context).pop(),
+                tooltip: 'Back',
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AppCard(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      children: [
+                        TextField(
+                          controller: _name,
+                          textInputAction: TextInputAction.next,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: const InputDecoration(
+                            labelText: 'Full name',
+                            prefixIcon: Icon(DidaIcons.user),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _email,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          autocorrect: false,
+                          decoration: const InputDecoration(
+                            labelText: 'Email',
+                            prefixIcon: Icon(DidaIcons.mail),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _phone,
+                          keyboardType: TextInputType.phone,
+                          textInputAction: TextInputAction.done,
+                          decoration: const InputDecoration(
+                            labelText: 'Phone number',
+                            prefixIcon: Icon(DidaIcons.phone),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: DidaColors.error.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: DidaColors.error.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Text(
+                        _error!,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: DidaColors.error,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  PrimaryButton(
+                    label: 'Save changes',
+                    loading: _saving,
+                    onPressed: _save,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ComplaintPage extends StatefulWidget {
+  const _ComplaintPage({required this.token});
+
+  final String token;
+
+  @override
+  State<_ComplaintPage> createState() => _ComplaintPageState();
+}
+
+class _ComplaintPageState extends State<_ComplaintPage> {
+  final _description = TextEditingController();
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _description.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final description = _description.text.trim();
+
+    if (description.length < 5) {
+      setState(() {
+        _error = 'Please describe the complaint in at least 5 characters.';
+      });
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+
+    try {
+      await Api.request(
+        'POST',
+        '/api/driver/complaint',
+        token: widget.token,
+        body: {'description': description},
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e is ApiException ? e.message : 'Could not submit the complaint.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: DidaColors.background,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            AppTopBar(
+              title: 'Give complaint',
+              subtitle: 'Report an operational issue',
+              leading: CircleIconButton(
+                icon: DidaIcons.arrowLeft,
+                onTap: () => Navigator.of(context).pop(),
+                tooltip: 'Back',
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AppCard(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              DidaIcons.warning,
+                              size: 20,
+                              color: DidaColors.accent,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Tell us what went wrong',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Your complaint is sent to the bus operator for review.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: _description,
+                          maxLines: 6,
+                          maxLength: 1000,
+                          textCapitalization: TextCapitalization.sentences,
+                          decoration: const InputDecoration(
+                            labelText: 'Complaint details',
+                            hintText: 'Describe what happened...',
+                            alignLabelWithHint: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: DidaColors.error.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: DidaColors.error.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Text(
+                        _error!,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: DidaColors.error,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  PrimaryButton(
+                    label: 'Submit complaint',
+                    loading: _saving,
+                    onPressed: _submit,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -50,6 +50,23 @@ class ApiException implements Exception {
 String errorMessage(Object error) =>
     error is ApiException ? error.toString() : tr('networkError');
 
+/// Reads the `userId` claim from a JWT so device-local caches can be scoped to
+/// the signed-in passenger. Returns null for opaque or malformed tokens.
+String? tokenUserId(String token) {
+  final parts = token.split('.');
+  if (parts.length != 3) return null;
+  try {
+    final payload = jsonDecode(
+      utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+    );
+    if (payload is! Map<String, dynamic>) return null;
+    final userId = payload['userId'];
+    return userId?.toString();
+  } catch (_) {
+    return null;
+  }
+}
+
 /// True when a JWT has passed its `exp` claim. Opaque or malformed tokens are
 /// left for the server to validate.
 bool isTokenExpired(

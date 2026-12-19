@@ -4,9 +4,10 @@ const PhonePayToken = require('../models/PhonePayToken');
 const Wallet = require('../models/Wallet');
 const Ticket = require('../models/Ticket');
 const Transaction = require('../models/Transaction');
-const Notification = require('../models/Notification');
 const Driver = require('../models/Driver');
+const Complaint = require('../models/Complaint');
 const { getSystemConfig } = require('../services/systemConfig');
+const notificationService = require('../services/notificationService');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
@@ -50,6 +51,7 @@ exports.login = async (req, res) => {
           id: user._id,
           fullName: user.fullName,
           email: user.email,
+          phone: user.phone || '',
           role: user.role
         }
       }
@@ -146,7 +148,7 @@ const chargeWallet = async ({
     description: `Bus fare - ${route.routeName}`
   }], { session });
 
-  await Notification.create([{
+  const notification = await notificationService.createNotification({
     passengerId,
     title: 'Fare charged',
     message: `Fare of ${fareAmount.toFixed(2)} ETB charged on ${route.routeName}`,
@@ -154,9 +156,31 @@ const chargeWallet = async ({
     amount: fareAmount,
     routeId: route._id,
     ticketId: ticket._id
-  }], { session });
+  }, { session });
 
-  return { ok: true, remainingBalance };
+  // Warn the passenger when the remaining balance cannot cover another ride
+  // on this route (UC-08 low wallet balance event).
+  let lowBalanceNotification = null;
+  if (remainingBalance < fareAmount) {
+    lowBalanceNotification = await notificationService.createNotification({
+      passengerId,
+      title: 'Low wallet balance',
+      message: `Your wallet balance is ${remainingBalance.toFixed(2)} ETB, below the ${route.routeName} fare of ${fareAmount.toFixed(2)} ETB. Top up to continue riding.`,
+      type: 'system',
+      amount: remainingBalance,
+      routeId: route._id,
+      ticketId: ticket._id
+    }, { session });
+  }
+
+  return { ok: true, remainingBalance, notification, lowBalanceNotification };
+};
+
+const deliverChargeNotifications = (charge) => {
+  notificationService.deliver(charge.notification);
+  if (charge.lowBalanceNotification) {
+    notificationService.deliver(charge.lowBalanceNotification);
+  }
 };
 
 // Verify a physical NFC card or a single-use phone-pay token.
@@ -268,6 +292,9 @@ exports.verifyCard = async (req, res) => {
       const passenger = await User.findById(card.passengerId).session(session);
       await session.commitTransaction();
 
+      // Deliver only after the fare deduction is committed (UC-08).
+      deliverChargeNotifications(charge);
+
       return res.json({
         valid: true,
         passengerName: passenger?.fullName || 'Passenger',
@@ -347,6 +374,9 @@ exports.verifyCard = async (req, res) => {
 
     await session.commitTransaction();
 
+    // Deliver only after the fare deduction is committed (UC-08).
+    deliverChargeNotifications(charge);
+
     return res.json({
       valid: true,
       passengerName: passenger.fullName || 'Passenger',
@@ -368,12 +398,18 @@ exports.verifyCard = async (req, res) => {
 // Go Online
 exports.goOnline = async (req, res) => {
   try {
-    const driverId = req.user._id;
-    const driver = await Driver.findOneAndUpdate(
-      { userId: driverId },
-      { isOnline: true },
-      { new: true }
-    );
+    const driver = await Driver.findOne({ userId: req.user._id });
+
+    if (!driver) {
+      return res.status(404).json({ success: false, message: 'Driver not found' });
+    }
+
+    if (!driver.isOnline || !driver.onlineSince) {
+      driver.isOnline = true;
+      driver.onlineSince = new Date();
+      await driver.save();
+    }
+
     res.json({ success: true, data: driver });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -383,12 +419,26 @@ exports.goOnline = async (req, res) => {
 // Go Offline
 exports.goOffline = async (req, res) => {
   try {
-    const driverId = req.user._id;
-    const driver = await Driver.findOneAndUpdate(
-      { userId: driverId },
-      { isOnline: false },
-      { new: true }
-    );
+    const driver = await Driver.findOne({ userId: req.user._id });
+
+    if (!driver) {
+      return res.status(404).json({ success: false, message: 'Driver not found' });
+    }
+
+    if (driver.isOnline) {
+      if (driver.onlineSince) {
+        const elapsedSeconds = Math.max(
+          0,
+          (Date.now() - new Date(driver.onlineSince).getTime()) / 1000
+        );
+        driver.totalOnlineSeconds =
+          (driver.totalOnlineSeconds || 0) + elapsedSeconds;
+      }
+      driver.isOnline = false;
+      driver.onlineSince = null;
+      await driver.save();
+    }
+
     res.json({ success: true, data: driver });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -408,15 +458,19 @@ exports.updateLocation = async (req, res) => {
       });
     }
 
-    const driver = await Driver.findOneAndUpdate(
-      { userId: req.user._id },
-      { location: { latitude, longitude }, lastLocationUpdate: new Date() },
-      { new: true }
-    );
+    const driver = await Driver.findOne({ userId: req.user._id });
 
     if (!driver) {
       return res.status(404).json({ success: false, message: 'Driver not found' });
     }
+
+    driver.location = { latitude, longitude };
+    driver.lastLocationUpdate = new Date();
+    // Older sessions may already be online without an onlineSince value.
+    if (driver.isOnline && !driver.onlineSince) {
+      driver.onlineSince = new Date();
+    }
+    await driver.save();
 
     res.json({ success: true, data: driver });
   } catch (error) {
@@ -477,6 +531,45 @@ exports.getAssignedRoute = async (req, res) => {
     }
 
     res.json({ success: true, data: driver });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// Submit a driver complaint (UC-25)
+exports.createComplaint = async (req, res) => {
+  try {
+    const description = String(req.body.description || '').trim();
+
+    if (description.length < 5) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please describe the complaint in at least 5 characters'
+      });
+    }
+
+    const complaint = await Complaint.create({
+      reporterRole: 'driver',
+      reporterId: req.user._id,
+      description,
+      status: 'Pending'
+    });
+
+    res.status(201).json({ success: true, data: complaint });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// Complaints submitted by the signed-in driver
+exports.getMyComplaints = async (req, res) => {
+  try {
+    const complaints = await Complaint.find({
+      reporterId: req.user._id,
+      reporterRole: 'driver'
+    }).sort({ createdAt: -1 });
+
+    res.json({ success: true, data: complaints });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
